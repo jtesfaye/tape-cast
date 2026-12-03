@@ -33,12 +33,13 @@ export class ElectronWorkspaceService implements WorkspaceService {
 
   getDatasetInfo: WorkspaceService['getDatasetInfo'] = async (source) =>
     unwrap(await this.bridge.getDatasetInfo(source))
-  getSettings: WorkspaceService['getSettings'] = () => this.bridge.getSettings()
-  setSettings: WorkspaceService['setSettings'] = (patch) => this.bridge.setSettings(patch)
-  pickDataset: WorkspaceService['pickDataset'] = (kind) => this.bridge.pickDataset(kind)
+  getSettings: WorkspaceService['getSettings'] = async () => this.bridge.getSettings()
+  setSettings: WorkspaceService['setSettings'] = async (patch) => this.bridge.setSettings(patch)
+  pickDataset: WorkspaceService['pickDataset'] = async (kind) => this.bridge.pickDataset(kind)
   onLoadProgress: WorkspaceService['onLoadProgress'] = (cb) => this.bridge.onLoadProgress(cb)
-  getRuntimeFlags: WorkspaceService['getRuntimeFlags'] = () => this.bridge.getRuntime()
-  reportSmoke: WorkspaceService['reportSmoke'] = (line, final) => this.bridge.smokeReport({ line, final })
+  getRuntimeFlags: WorkspaceService['getRuntimeFlags'] = async () => this.bridge.getRuntime()
+  reportSmoke: WorkspaceService['reportSmoke'] = async (line, final) =>
+    this.bridge.smokeReport({ line, final })
 
   watchScript: WorkspaceService['watchScript'] = () => {
     throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 2)')

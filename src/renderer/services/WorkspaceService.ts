@@ -28,7 +28,7 @@ export class WorkspaceError extends Error {
 
 /**
  * Portable adapter layer: renderer components and stores must only use this
- * interface, never window.workshopBridge / Electron directly. A web adapter can
+ * interface, never the Electron preload bridge directly. A web adapter can
  * implement the same interface later.
  */
 export interface WorkspaceService {

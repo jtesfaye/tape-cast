@@ -2,18 +2,25 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IPC, type SmokeEvent } from '../shared/ipc'
-import type { AppSettings, LoadOptions, PickKind, Timeframe } from '../shared/types'
+import type { AppSettings, LoadOptions, PickKind, SmokePass, Timeframe } from '../shared/types'
 import { PythonBridge } from './pythonBridge'
 import { SettingsStore } from './settings'
 
 const SMOKE = process.env.WORKSHOP_SMOKE === '1'
+const SMOKE_PASS: SmokePass | null = SMOKE
+  ? ((process.env.WORKSHOP_SMOKE_PASS as SmokePass | undefined) ?? 'main')
+  : null
 if (SMOKE) {
-  // isolate smoke runs from the user's real settings
-  app.setPath('userData', join(app.getPath('temp'), 'backtest-workshop-smoke-userdata'))
+  // Isolate smoke runs from the user's real settings. The folder is persistent
+  // across passes (so persistence can be verified) and is reset by scripts/smoke.mjs.
+  app.setPath(
+    'userData',
+    process.env.WORKSHOP_SMOKE_USERDATA ?? join(app.getPath('temp'), 'backtest-workshop-smoke-userdata')
+  )
 }
 
 let mainWindow: BrowserWindow | null = null
-const settings = new SettingsStore(!SMOKE)
+const settings = new SettingsStore(true)
 
 const repoRoot = app.getAppPath() // `electron .` -> repo root
 const python = new PythonBridge({
@@ -26,7 +33,7 @@ const python = new PythonBridge({
 function registerIpc(): void {
   ipcMain.handle(IPC.getSettings, () => settings.get())
   ipcMain.handle(IPC.setSettings, (_e, patch: Partial<AppSettings>) => settings.set(patch))
-  ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE }))
+  ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE, smokePass: SMOKE_PASS }))
   ipcMain.handle(IPC.loadMarketData, (_e, source: string, tf: Timeframe, opts: LoadOptions) =>
     python.loadMarketData(source, tf, opts ?? {})
   )
@@ -50,7 +57,8 @@ function registerIpc(): void {
     if (!ev.final) return
     let code = ev.final.ok ? 0 : 1
     try {
-      const png = join(app.getPath('temp'), 'backtest-workshop-smoke.png')
+      const suffix = SMOKE_PASS === 'main' ? '' : `-${SMOKE_PASS}`
+      const png = join(app.getPath('temp'), `backtest-workshop-smoke${suffix}.png`)
       await mkdir(app.getPath('temp'), { recursive: true })
       const img = await mainWindow!.webContents.capturePage()
       await writeFile(png, img.toPNG())
@@ -65,9 +73,12 @@ function registerIpc(): void {
 }
 
 function createWindow(): void {
+  // WORKSHOP_SMOKE_SIZE=1024x720 lets smoke runs exercise narrow layouts
+  const m = SMOKE ? /^(\d+)x(\d+)$/.exec(process.env.WORKSHOP_SMOKE_SIZE ?? '') : null
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: m ? Number(m[1]) : 1440,
+    height: m ? Number(m[2]) : 900,
+    useContentSize: true,
     backgroundColor: settings.get().theme === 'dark' ? '#0d1017' : '#f4f5f7',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),

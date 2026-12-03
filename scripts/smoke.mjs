@@ -1,32 +1,77 @@
-// Build, then run the app headlessly-ish in smoke mode (WORKSHOP_SMOKE=1) with a hard timeout.
+// Build, then run the app three times in smoke mode (WORKSHOP_SMOKE=1), each with a hard timeout:
+//   1. main          load NQ 5m + 1h through the normal path, check the top-bar layout, screenshot
+//   2. persist-set   set theme=light + timeframe=15m, confirm main stored them
+//   3. persist-check fresh process, same userData: settings must be restored
+// The smoke userData folder is reset before and after. Pass `-- --size=1024x720` for narrow layouts.
 import { spawn } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { buildAll } from './build.mjs'
 
 const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 const TIMEOUT_MS = 90_000
+// `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
+const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
+const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
 
-await buildAll()
+const PASSES = [
+  { name: 'main', expect: [/^SMOKE_OK .* tf=5m$/m, /^SMOKE_OK .* tf=1h$/m, /^SMOKE_LAYOUT_OK /m] },
+  { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
+  { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] }
+]
 
-const child = spawn(electronPath, ['.'], {
-  stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, WORKSHOP_SMOKE: '1' }
-})
-let out = ''
-child.stdout.on('data', (d) => {
-  out += d
-  process.stdout.write(d)
-})
-const timer = setTimeout(() => {
-  console.error(`SMOKE_FAIL timeout after ${TIMEOUT_MS / 1000}s`)
-  child.kill('SIGKILL')
-}, TIMEOUT_MS)
+function reset() {
+  rmSync(USER_DATA, { recursive: true, force: true })
+}
 
-child.on('exit', (code, signal) => {
-  clearTimeout(timer)
-  const oks = out.split('\n').filter((l) => l.startsWith('SMOKE_OK')).length
-  if (code === 0 && oks >= 2) process.exit(0)
-  console.error(`smoke failed: exit=${code} signal=${signal} ok_lines=${oks}`)
-  process.exit(1)
-})
+function runPass(pass) {
+  return new Promise((resolve) => {
+    const child = spawn(electronPath, ['.'], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      env: {
+        ...process.env,
+        WORKSHOP_SMOKE: '1',
+        WORKSHOP_SMOKE_PASS: pass.name,
+        WORKSHOP_SMOKE_USERDATA: USER_DATA,
+        ...(sizeArg ? { WORKSHOP_SMOKE_SIZE: sizeArg } : {})
+      }
+    })
+    let out = ''
+    child.stdout.on('data', (d) => {
+      out += d
+      process.stdout.write(d)
+    })
+    const timer = setTimeout(() => {
+      console.error(`SMOKE_FAIL [${pass.name}] timeout after ${TIMEOUT_MS / 1000}s`)
+      child.kill('SIGKILL')
+    }, TIMEOUT_MS)
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer)
+      const missing = pass.expect.filter((re) => !re.test(out))
+      const ok = code === 0 && missing.length === 0
+      if (!ok) {
+        console.error(`SMOKE_FAIL [${pass.name}] exit=${code} signal=${signal} missing=${missing.join(' ')}`)
+      }
+      resolve(ok)
+    })
+  })
+}
+
+let allOk = true
+try {
+  await buildAll()
+  reset()
+  for (const pass of PASSES) {
+    if (!(await runPass(pass))) {
+      allOk = false
+      break
+    }
+  }
+} finally {
+  reset()
+}
+if (allOk) console.log('SMOKE_ALL_OK (main, persist-set, persist-check)')
+process.exit(allOk ? 0 : 1)

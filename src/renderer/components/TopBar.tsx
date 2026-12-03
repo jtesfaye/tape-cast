@@ -9,7 +9,7 @@ import { useAppStore } from '../store/useAppStore'
 import { datasetLabel } from '../lib/format'
 
 const btn =
-  'rounded px-2 py-1 text-xs whitespace-nowrap border border-transparent transition-colors'
+  'shrink-0 rounded px-1.5 py-1 text-xs whitespace-nowrap border border-transparent transition-colors'
 const idle = 'text-muted hover:text-fg hover:bg-hover'
 const active = 'bg-accent text-white'
 const disabled = 'text-muted/50 cursor-not-allowed'
@@ -30,11 +30,11 @@ function DatasetMenu() {
   const label = datasetLabel(path, DEFAULT_DATASET_PATH, DEFAULT_DATASET_LABEL)
   const item = 'block w-full px-3 py-1.5 text-left text-xs hover:bg-hover'
   return (
-    <div className="relative">
+    <div className="relative min-w-0 shrink">
       <button
         onClick={() => setOpen((o) => !o)}
         title={path}
-        className="flex max-w-[260px] items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-hover"
+        className="flex w-full min-w-0 max-w-[260px] items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-hover"
       >
         <span className="truncate">{label}</span>
         <span className="text-muted">▾</span>
@@ -88,7 +88,7 @@ export function TopBar() {
   const drawerOpen = useAppStore((s) => s.drawerOpen)
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-3">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2">
       <DatasetMenu />
 
       <div className="flex items-center gap-0.5" role="group" aria-label="Timeframe">
@@ -124,36 +124,46 @@ export function TopBar() {
         ))}
       </div>
 
-      <div className="flex-1" />
+      <div className="min-w-0 flex-1" />
 
-      {/* Placeholders for later phases */}
+      {/* Placeholders for later phases. Long labels only appear at >= 1280px (xl). */}
       <div
-        className="flex items-center gap-1.5 whitespace-nowrap rounded border border-border px-2 py-1 text-xs text-muted"
-        title="Indicator scripts arrive in Phase 2"
+        className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-xs text-muted"
+        title="No script · Idle (indicator scripts arrive in Phase 2)"
       >
         <span>No script</span>
         <span className="h-2 w-2 rounded-full bg-muted/60" />
-        <span>Idle</span>
+        <span className="hidden xl:inline">Idle</span>
       </div>
-      <label className="flex items-center gap-1 whitespace-nowrap text-xs text-muted/60" title="Phase 2">
-        <input type="checkbox" checked readOnly disabled /> Auto-Reload
+      <label
+        className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted/60"
+        title="Auto-Reload on Save (Phase 2)"
+      >
+        <input type="checkbox" checked readOnly disabled />
+        Auto<span className="hidden xl:inline">-Reload</span>
       </label>
-      <button disabled className={`${btn} border-border ${disabled}`} title="Phase 2">
-        Run Indicator
+      <button disabled className={`${btn} border-border ${disabled}`} title="Run Indicator (Phase 2)">
+        <span className="hidden xl:inline">Run </span>Indicator
       </button>
-      <button disabled className={`${btn} border-border ${disabled}`} title="Phase 3">
-        Run Backtest
+      <button disabled className={`${btn} border-border ${disabled}`} title="Run Backtest (Phase 3)">
+        <span className="hidden xl:inline">Run </span>Backtest
       </button>
 
-      <button onClick={toggleTheme} className={`${btn} border-border ${idle}`} title="Toggle dark / light theme">
-        {theme === 'dark' ? '☾ Dark' : '☀ Light'}
+      <button
+        onClick={toggleTheme}
+        className={`${btn} border-border ${idle}`}
+        title={`Theme: ${theme}. Click to toggle dark / light`}
+        aria-label="Toggle theme"
+      >
+        {theme === 'dark' ? '☾' : '☀'}
+        <span className="hidden xl:inline"> {theme === 'dark' ? 'Dark' : 'Light'}</span>
       </button>
       <button
         onClick={toggleDrawer}
         className={`${btn} border-border ${drawerOpen ? 'text-fg' : idle}`}
-        title="Toggle right drawer"
+        title="Toggle Panels (right drawer)"
       >
-        Toggle Panels
+        <span className="hidden xl:inline">Toggle </span>Panels
       </button>
     </header>
   )

@@ -51,7 +51,7 @@ export function App() {
     void (async () => {
       const flags = await workspace.getRuntimeFlags()
       if (cancelled) return
-      if (flags.smoke) void runSmoke()
+      if (flags.smoke && flags.smokePass) void runSmoke(flags.smokePass)
       else void useAppStore.getState().init()
     })()
     return () => {

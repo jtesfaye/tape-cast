@@ -92,7 +92,7 @@ export function derivePriceFormat(prices: number[]): { precision: number; minMov
     if (dec > maxDec) maxDec = dec
   }
   const precision = Math.min(Math.max(maxDec, 0), 6)
-  return { precision, minMove: Math.pow(10, -precision) }
+  return { precision, minMove: Number(`1e-${precision}`) } // exact (Math.pow(10,-5) is 0.00000999…)
 }
 
 export function datasetLabel(path: string, defaultPath: string, defaultLabel: string): string {

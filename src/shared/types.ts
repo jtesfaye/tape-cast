@@ -207,6 +207,10 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErro
 
 export type PickKind = 'file' | 'folder'
 
+export type SmokePass = 'main' | 'persist-set' | 'persist-check'
+
 export interface RuntimeFlags {
   smoke: boolean
+  /** which smoke pass is running (null when not in smoke mode) */
+  smokePass: SmokePass | null
 }

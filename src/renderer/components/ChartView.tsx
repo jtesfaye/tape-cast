@@ -14,19 +14,7 @@ import { useAppStore } from '../store/useAppStore'
 import { chartColors, type ChartColors } from '../lib/theme'
 import { crosshairFormatter, derivePriceFormat, tickFormatter } from '../lib/format'
 
-const VISIBLE_BARS = 200
-
-/** Index of the last bar with time <= t (or 0). */
-function lastIndexAtOrBefore(bars: OHLCV[], t: number): number {
-  let lo = 0
-  let hi = bars.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (bars[mid].time <= t) lo = mid
-    else hi = mid - 1
-  }
-  return lo
-}
+import { centerTimeOf, nextVisibleRange } from '../lib/viewport'
 
 function volumeData(bars: OHLCV[], c: ChartColors) {
   return bars.map((b) => ({
@@ -135,14 +123,7 @@ export function ChartView() {
 
     const prev = shownBars.current
     const firstLoad = shownEpoch.current !== st.datasetEpoch || prev.length === 0
-    let centerTime: number | null = null
-    if (!firstLoad) {
-      const r = ts.getVisibleLogicalRange()
-      if (r) {
-        const idx = Math.min(Math.max(Math.round((r.from + r.to) / 2), 0), prev.length - 1)
-        centerTime = prev[idx].time
-      }
-    }
+    const centerTime = firstLoad ? null : centerTimeOf(prev, ts.getVisibleLogicalRange())
 
     const fmt =
       st.datasetInfo?.kind === 'databento'
@@ -161,14 +142,8 @@ export function ChartView() {
     vol.setData(volumeData(bars, chartColors(st.theme)))
 
     const n = bars.length
-    if (firstLoad) {
-      ts.fitContent()
-    } else if (centerTime !== null && centerTime >= bars[0].time && centerTime <= bars[n - 1].time) {
-      const i = lastIndexAtOrBefore(bars, centerTime)
-      ts.setVisibleLogicalRange({ from: i - VISIBLE_BARS / 2, to: i + VISIBLE_BARS / 2 })
-    } else {
-      ts.setVisibleLogicalRange({ from: n - VISIBLE_BARS, to: n + 5 })
-    }
+    if (firstLoad) ts.fitContent()
+    else ts.setVisibleLogicalRange(nextVisibleRange(bars, centerTime))
 
     shownBars.current = bars
     shownEpoch.current = st.datasetEpoch
