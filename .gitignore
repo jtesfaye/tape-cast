@@ -1,0 +1,7 @@
+.venv/
+node_modules/
+cache/
+dist/
+out/
+.DS_Store
+.orchestrator/logs/
