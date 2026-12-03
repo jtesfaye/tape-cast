@@ -3,10 +3,16 @@
 Desktop workstation for turning discretionary price-action ideas into Python indicators/backtests. See `docs/SPEC.md`.
 
 ## Stack
-Electron 45 · React 19 · TypeScript (strict) · Tailwind v4 (`@tailwindcss/vite`) · Zustand · lightweight-charts 5 · Vite 6 · Vitest 3.
+Electron 39.8.10 (pinned) · React 19 · TypeScript (strict) · Tailwind v4 (`@tailwindcss/vite`) · Zustand · lightweight-charts 5 · Vite 6 · Vitest 4.
 Python 3.12 package `workshop` (databento, pandas, pyarrow) for data loading, indicators and backtests.
 
-Node 20.17 is required/pinned: Vite 6, `@vitejs/plugin-react` 4 and Vitest 3 are used because newer majors need Node >= 20.19/22.
+Node 20.17 is required/pinned: Vite 6 and `@vitejs/plugin-react` 4 are used because newer majors need Node >= 20.19/22.
+**Electron is pinned to 39.x**: Electron 40+ depends on `@electron/get` 5 (ESM-only, Node >= 22.12), whose installer fails on Node 20.17. 39.x uses `@electron/get` 2 (CJS) and installs fine.
+
+### Known `npm audit` findings (not fixable under Node 20.17)
+- `electron` (high, advisories fixed only in Electron >= 43/45): needs a Node >= 22.12 toolchain to install. Mitigated by contextIsolation, sandbox, no nodeIntegration, and no webviews/popups/remote content. Revisit when Node is upgraded.
+- `extract-zip` (high): a dependency of `electron`'s installer only (runs at install time on Electron's own download); same resolution.
+- Vitest was upgraded to 4.1.12 (supports Node 20) which cleared the vitest/tinypool findings.
 **Build setup:** plain Vite (renderer only) + esbuild (bundled with Vite) for main/preload, driven by `scripts/build.mjs` and `scripts/dev.mjs`. `electron-vite` was skipped because every version that supports Vite 6 declares Node >= 20.19.
 
 ## Layout
