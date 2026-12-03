@@ -22,6 +22,17 @@ Node 20.17 is required/pinned: Vite 6 and `@vitejs/plugin-react` 4 are used beca
 - `src/shared` types shared by all (OHLCV, Timeframe, IndicatorOutputPayload, BacktestResultPayload, IPC channels)
 - `python/workshop` `cli.py`, `data/`, `indicators/runner.py`, `backtest/`; tests in `python/tests`
 
+## Data flow
+Renderer (Zustand store) → `WorkspaceService` → `ElectronWorkspaceService` → preload `window.workshopBridge` → main
+`PythonBridge` → `.venv/bin/python -m workshop.cli {info,load}` (array args, no shell; output via a temp JSON file;
+`PROGRESS x/y` stderr lines are forwarded as events; a new request aborts the in-flight one). Settings (theme, dataset,
+timeframe, range preset, drawer) are stored by main in `userData/settings.json`. Data times are UTC epoch seconds; the
+chart only *displays* them in America/New_York (1D bars are CME trade dates shown in UTC). `loadMarketData` returns
+`{meta, bars}` rather than a bare `OHLCV[]`.
+
+`npm run smoke` builds, launches the app with `WORKSHOP_SMOKE=1` (isolated userData), loads NQ at 5m then 1h through the
+normal path, prints `SMOKE_OK ...` lines, writes `$TMPDIR/backtest-workshop-smoke.png` and exits 0/1.
+
 ## Commands
 ```
 npm install

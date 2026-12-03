@@ -1,6 +1,6 @@
 import type { WorkshopBridge } from '@shared/ipc'
-import type { Unsubscribe } from '@shared/types'
-import type { WorkspaceService } from './WorkspaceService'
+import type { OHLCV, Result } from '@shared/types'
+import { WorkspaceError, type WorkspaceService } from './WorkspaceService'
 
 declare global {
   interface Window {
@@ -8,40 +8,45 @@ declare global {
   }
 }
 
+function unwrap<T>(r: Result<T>): T {
+  if (r.ok) return r.data
+  throw new WorkspaceError(r.error.code, r.error.message, r.error.detail)
+}
+
 /** The only place in the renderer that touches the preload bridge. */
 export class ElectronWorkspaceService implements WorkspaceService {
   private get bridge(): WorkshopBridge {
     const b = window.workshopBridge
-    if (!b) throw new Error('Electron bridge unavailable')
+    if (!b) throw new WorkspaceError('UNKNOWN', 'Electron bridge unavailable')
     return b
   }
 
-  loadMarketData: WorkspaceService['loadMarketData'] = (p, tf) => this.bridge.loadMarketData(p, tf)
-  runIndicator: WorkspaceService['runIndicator'] = (s, d, params) => this.bridge.runIndicator(s, d, params)
-  runBacktest: WorkspaceService['runBacktest'] = (c) => this.bridge.runBacktest(c)
+  loadMarketData: WorkspaceService['loadMarketData'] = async (source, timeframe, options = {}) => {
+    const raw = unwrap(await this.bridge.loadMarketData(source, timeframe, options))
+    const bars: OHLCV[] = new Array(raw.bars.length)
+    for (let i = 0; i < raw.bars.length; i++) {
+      const b = raw.bars[i]
+      bars[i] = { time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] }
+    }
+    return { meta: raw.meta, bars }
+  }
+
+  getDatasetInfo: WorkspaceService['getDatasetInfo'] = async (source) =>
+    unwrap(await this.bridge.getDatasetInfo(source))
   getSettings: WorkspaceService['getSettings'] = () => this.bridge.getSettings()
   setSettings: WorkspaceService['setSettings'] = (patch) => this.bridge.setSettings(patch)
-  getDatasetInfo: WorkspaceService['getDatasetInfo'] = (p) => this.bridge.getDatasetInfo(p)
-  pickDataset: WorkspaceService['pickDataset'] = () => this.bridge.pickDataset()
+  pickDataset: WorkspaceService['pickDataset'] = (kind) => this.bridge.pickDataset(kind)
+  onLoadProgress: WorkspaceService['onLoadProgress'] = (cb) => this.bridge.onLoadProgress(cb)
+  getRuntimeFlags: WorkspaceService['getRuntimeFlags'] = () => this.bridge.getRuntime()
+  reportSmoke: WorkspaceService['reportSmoke'] = (line, final) => this.bridge.smokeReport({ line, final })
 
-  watchScript(scriptPath: string, onChange: () => void): Unsubscribe {
-    const bridge = this.bridge
-    let id: string | null = null
-    let cancelled = false
-    const off = bridge.onScriptChanged((watchId) => {
-      if (watchId === id) onChange()
-    })
-    bridge
-      .watchScript(scriptPath)
-      .then((wid) => {
-        if (cancelled) void bridge.unwatchScript(wid)
-        else id = wid
-      })
-      .catch(() => undefined) // Phase 2: surface errors
-    return () => {
-      cancelled = true
-      off()
-      if (id) void bridge.unwatchScript(id)
-    }
+  watchScript: WorkspaceService['watchScript'] = () => {
+    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 2)')
+  }
+  runIndicator: WorkspaceService['runIndicator'] = () => {
+    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 2)')
+  }
+  runBacktest: WorkspaceService['runBacktest'] = () => {
+    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 3)')
   }
 }

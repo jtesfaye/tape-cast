@@ -108,26 +108,105 @@ export interface BacktestResultPayload {
 export type ParamValue = number | string | boolean
 export type ParamMap = Record<string, ParamValue>
 
+export type ThemeName = 'dark' | 'light'
+/** 'auto' = the loader's default window for the timeframe. */
+export type RangePreset = 'auto' | '30d' | '90d' | '1y' | 'all'
+
+export const DEFAULT_DATASET_PATH =
+  '/Volumes/My Passport/HistoricalData/NQ-5-Year_data-per-day/GLBX-20261202-SXPDMNKRXE'
+export const DEFAULT_DATASET_LABEL = 'NQ continuous (Databento 1m)'
+export const DEFAULT_MAX_BARS = 300_000
+
 export interface AppSettings {
-  theme: 'dark' | 'light'
-  datasetPath: string | null
+  theme: ThemeName
+  datasetPath: string
   timeframe: Timeframe
+  rangePreset: RangePreset
   autoReload: boolean
   drawerOpen: boolean
+  /** Python interpreter; null = <repo>/.venv/bin/python */
+  pythonPath: string | null
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
-  datasetPath: null,
-  timeframe: '1m',
+  datasetPath: DEFAULT_DATASET_PATH,
+  timeframe: '5m',
+  rangePreset: 'auto',
   autoReload: true,
-  drawerOpen: true
+  drawerOpen: true,
+  pythonPath: null
 }
 
+/** Mirrors `python -m workshop.cli info` output. */
 export interface DatasetInfo {
-  path: string
-  symbol?: string
-  barCount: number
+  source: string
+  kind: 'databento' | 'file'
+  first_time: number | null
+  last_time: number | null
+  bar_count_1m: number
+  degraded_count: number
+  degraded_dates: string[]
+  roll_dates: [string, string, string][]
+  available_timeframes: Timeframe[]
+}
+
+export interface LoadOptions {
+  /** epoch seconds, inclusive; omit for the loader's default window; 0 = all */
+  start?: number
+  end?: number
+  maxBars?: number
+}
+
+/** Mirrors the `meta` object written by `python -m workshop.cli load`. */
+export interface LoadMeta {
+  source: string
+  timeframe: Timeframe
   start: number | null
   end: number | null
+  bar_count: number
+  total_bars_available: number
+  first_time: number | null
+  last_time: number | null
+  truncated: boolean
+  cache_hit: boolean
+  elapsed_ms: number
+  window_days: number
+}
+
+export interface MarketData {
+  meta: LoadMeta
+  bars: OHLCV[]
+}
+
+/** [time, open, high, low, close, volume] as written by the Python CLI. */
+export type CompactBar = [number, number, number, number, number, number]
+
+export interface LoadProgress {
+  done: number
+  total: number
+}
+
+export type WorkshopErrorCode =
+  | 'SOURCE_NOT_FOUND'
+  | 'PYTHON_FAILED'
+  | 'SPAWN_FAILED'
+  | 'ABORTED'
+  | 'BAD_OUTPUT'
+  | 'NOT_IMPLEMENTED'
+  | 'UNKNOWN'
+
+export interface WorkshopErrorInfo {
+  code: WorkshopErrorCode
+  message: string
+  /** stderr tail / traceback */
+  detail?: string
+}
+
+export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErrorInfo }
+
+export type PickKind = 'file' | 'folder'
+
+export interface RuntimeFlags {
+  smoke: boolean
 }

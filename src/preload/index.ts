@@ -1,21 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type WorkshopBridge } from '../shared/ipc'
+import type { LoadProgress } from '../shared/types'
 
 const bridge: WorkshopBridge = {
-  loadMarketData: (filePath, timeframe) => ipcRenderer.invoke(IPC.loadMarketData, filePath, timeframe),
-  runIndicator: (scriptPath, dataPath, params) =>
-    ipcRenderer.invoke(IPC.runIndicator, scriptPath, dataPath, params),
-  runBacktest: (configPath) => ipcRenderer.invoke(IPC.runBacktest, configPath),
+  loadMarketData: (source, timeframe, options) =>
+    ipcRenderer.invoke(IPC.loadMarketData, source, timeframe, options),
+  getDatasetInfo: (source) => ipcRenderer.invoke(IPC.getDatasetInfo, source),
   getSettings: () => ipcRenderer.invoke(IPC.getSettings),
   setSettings: (patch) => ipcRenderer.invoke(IPC.setSettings, patch),
-  getDatasetInfo: (path) => ipcRenderer.invoke(IPC.getDatasetInfo, path),
-  pickDataset: () => ipcRenderer.invoke(IPC.pickDataset),
-  watchScript: (scriptPath) => ipcRenderer.invoke(IPC.watchScript, scriptPath),
-  unwatchScript: (watchId) => ipcRenderer.invoke(IPC.unwatchScript, watchId),
-  onScriptChanged: (cb) => {
-    const listener = (_e: unknown, watchId: string): void => cb(watchId)
-    ipcRenderer.on(IPC.scriptChanged, listener)
-    return () => ipcRenderer.removeListener(IPC.scriptChanged, listener)
+  pickDataset: (kind) => ipcRenderer.invoke(IPC.pickDataset, kind),
+  getRuntime: () => ipcRenderer.invoke(IPC.getRuntime),
+  smokeReport: (event) => ipcRenderer.invoke(IPC.smokeReport, event),
+  onLoadProgress: (cb) => {
+    const listener = (_e: unknown, p: LoadProgress): void => cb(p)
+    ipcRenderer.on(IPC.loadProgress, listener)
+    return () => ipcRenderer.removeListener(IPC.loadProgress, listener)
   }
 }
 

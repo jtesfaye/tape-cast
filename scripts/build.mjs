@@ -16,7 +16,11 @@ export async function buildElectron() {
   await esbuild({ ...common, entryPoints: ['src/preload/index.ts'], outfile: 'dist/preload/index.cjs' })
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+export async function buildAll() {
   await buildElectron()
   await viteBuild()
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  await buildAll()
 }

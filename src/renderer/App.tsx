@@ -1,71 +1,76 @@
-import { TIMEFRAMES } from '@shared/types'
+import { useEffect } from 'react'
 import { useAppStore, type DrawerTab } from './store/useAppStore'
+import { workspace } from './services'
+import { runSmoke } from './smoke'
+import { TopBar } from './components/TopBar'
+import { StatusBar } from './components/StatusBar'
+import { ChartView } from './components/ChartView'
+import { ChartOverlays } from './components/ChartOverlays'
 
 const TABS: { id: DrawerTab; label: string }[] = [
   { id: 'script', label: 'Script & Parameters' },
   { id: 'results', label: 'Backtest Results' }
 ]
 
+function Drawer() {
+  const drawerTab = useAppStore((s) => s.drawerTab)
+  const setDrawerTab = useAppStore((s) => s.setDrawerTab)
+  return (
+    <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-panel">
+      <div className="flex border-b border-border">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setDrawerTab(t.id)}
+            className={`flex-1 px-2 py-2 text-xs ${
+              drawerTab === t.id ? 'border-b-2 border-accent text-fg' : 'text-muted hover:text-fg'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex-1 p-3 text-muted">
+        {drawerTab === 'script' ? 'No script loaded.' : 'No backtest results yet.'}
+      </div>
+    </aside>
+  )
+}
+
 export function App() {
-  const { drawerOpen, drawerTab, timeframe, toggleDrawer, setDrawerTab, setTimeframe } = useAppStore()
+  const theme = useAppStore((s) => s.theme)
+  const drawerOpen = useAppStore((s) => s.drawerOpen)
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', theme === 'light')
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+  }, [theme])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const flags = await workspace.getRuntimeFlags()
+      if (cancelled) return
+      if (flags.smoke) void runSmoke()
+      else void useAppStore.getState().init()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   return (
     <div className="flex h-full flex-col bg-bg text-fg">
-      {/* Top control bar */}
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-3">
-        <button className="rounded border border-border px-2 py-1 text-muted hover:text-fg">
-          Select dataset…
-        </button>
-        <div className="flex gap-1">
-          {TIMEFRAMES.map((tf) => (
-            <button
-              key={tf}
-              onClick={() => setTimeframe(tf)}
-              className={`rounded px-2 py-1 ${tf === timeframe ? 'bg-accent text-white' : 'text-muted hover:text-fg'}`}
-            >
-              {tf}
-            </button>
-          ))}
-        </div>
-        <div className="flex-1" />
-        <button className="rounded border border-border px-2 py-1 text-muted" disabled>
-          Run Indicator
-        </button>
-        <button className="rounded border border-border px-2 py-1 text-muted" disabled>
-          Run Backtest
-        </button>
-        <button onClick={toggleDrawer} className="rounded border border-border px-2 py-1 hover:text-white">
-          Toggle Panels
-        </button>
-      </header>
-
+      <TopBar />
       <div className="flex min-h-0 flex-1">
-        {/* Main chart area */}
-        <main className="relative min-w-0 flex-1">
-          <div className="flex h-full items-center justify-center text-muted">Chart area (Phase 1.3)</div>
-        </main>
-
-        {/* Right drawer */}
-        {drawerOpen && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-panel">
-            <div className="flex border-b border-border">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setDrawerTab(t.id)}
-                  className={`flex-1 px-2 py-2 text-xs ${
-                    drawerTab === t.id ? 'border-b-2 border-accent text-white' : 'text-muted hover:text-fg'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex-1 p-3 text-muted">
-              {drawerTab === 'script' ? 'No script loaded.' : 'No backtest results yet.'}
-            </div>
-          </aside>
-        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="relative min-h-0 flex-1">
+            <ChartView />
+            <ChartOverlays />
+          </main>
+          <StatusBar />
+        </div>
+        {drawerOpen && <Drawer />}
       </div>
     </div>
   )

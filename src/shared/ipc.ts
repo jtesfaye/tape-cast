@@ -1,38 +1,48 @@
 import type {
   AppSettings,
-  BacktestResultPayload,
+  CompactBar,
   DatasetInfo,
-  IndicatorOutputPayload,
-  OHLCV,
-  ParamMap,
+  LoadMeta,
+  LoadOptions,
+  LoadProgress,
+  PickKind,
+  Result,
+  RuntimeFlags,
   Timeframe
 } from './types'
 
-/** Request/response IPC channels (ipcRenderer.invoke). */
+/** ipcRenderer.invoke channels + events. */
 export const IPC = {
   loadMarketData: 'workspace:loadMarketData',
-  runIndicator: 'workspace:runIndicator',
-  runBacktest: 'workspace:runBacktest',
+  getDatasetInfo: 'workspace:getDatasetInfo',
   getSettings: 'workspace:getSettings',
   setSettings: 'workspace:setSettings',
-  getDatasetInfo: 'workspace:getDatasetInfo',
   pickDataset: 'workspace:pickDataset',
-  watchScript: 'workspace:watchScript',
-  unwatchScript: 'workspace:unwatchScript',
-  scriptChanged: 'workspace:scriptChanged'
+  getRuntime: 'workspace:getRuntime',
+  smokeReport: 'workspace:smokeReport',
+  /** main -> renderer event */
+  loadProgress: 'workspace:loadProgress'
 } as const
+
+export interface RawMarketData {
+  meta: LoadMeta
+  bars: CompactBar[]
+}
+
+export interface SmokeEvent {
+  line: string
+  /** when set, main takes the screenshot and quits with this result */
+  final?: { ok: boolean }
+}
 
 /** The minimal API exposed on window.workshopBridge by the preload script. */
 export interface WorkshopBridge {
-  loadMarketData(filePath: string, timeframe: Timeframe): Promise<OHLCV[]>
-  runIndicator(scriptPath: string, dataPath: string, params: ParamMap): Promise<IndicatorOutputPayload>
-  runBacktest(configPath: string): Promise<BacktestResultPayload>
+  loadMarketData(source: string, timeframe: Timeframe, options: LoadOptions): Promise<Result<RawMarketData>>
+  getDatasetInfo(source: string): Promise<Result<DatasetInfo>>
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
-  getDatasetInfo(path: string): Promise<DatasetInfo>
-  pickDataset(): Promise<string | null>
-  /** Returns a watch id; changes arrive through onScriptChanged. */
-  watchScript(scriptPath: string): Promise<string>
-  unwatchScript(watchId: string): Promise<void>
-  onScriptChanged(cb: (watchId: string) => void): () => void
+  pickDataset(kind: PickKind): Promise<string | null>
+  getRuntime(): Promise<RuntimeFlags>
+  smokeReport(event: SmokeEvent): Promise<void>
+  onLoadProgress(cb: (p: LoadProgress) => void): () => void
 }

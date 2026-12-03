@@ -1,55 +1,66 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { IPC } from '../shared/ipc'
-import { DEFAULT_SETTINGS, type AppSettings } from '../shared/types'
+import { IPC, type SmokeEvent } from '../shared/ipc'
+import type { AppSettings, LoadOptions, PickKind, Timeframe } from '../shared/types'
+import { PythonBridge } from './pythonBridge'
+import { SettingsStore } from './settings'
 
-const NOT_IMPL_DATA = 'Not implemented (Phase 1.2): data loading'
-
-function settingsFile(): string {
-  return join(app.getPath('userData'), 'settings.json')
+const SMOKE = process.env.WORKSHOP_SMOKE === '1'
+if (SMOKE) {
+  // isolate smoke runs from the user's real settings
+  app.setPath('userData', join(app.getPath('temp'), 'backtest-workshop-smoke-userdata'))
 }
 
-function readSettings(): AppSettings {
-  try {
-    if (existsSync(settingsFile())) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) }
-    }
-  } catch {
-    // fall through to defaults
-  }
-  return { ...DEFAULT_SETTINGS }
-}
+let mainWindow: BrowserWindow | null = null
+const settings = new SettingsStore(!SMOKE)
+
+const repoRoot = app.getAppPath() // `electron .` -> repo root
+const python = new PythonBridge({
+  repoRoot,
+  tempDir: join(app.getPath('temp'), 'backtest-workshop'),
+  getPythonPath: () => settings.get().pythonPath,
+  onProgress: (p) => mainWindow?.webContents.send(IPC.loadProgress, p)
+})
 
 function registerIpc(): void {
-  ipcMain.handle(IPC.getSettings, () => readSettings())
-  ipcMain.handle(IPC.setSettings, (_e, patch: Partial<AppSettings>) => {
-    const next = { ...readSettings(), ...patch }
-    writeFileSync(settingsFile(), JSON.stringify(next, null, 2))
-    return next
+  ipcMain.handle(IPC.getSettings, () => settings.get())
+  ipcMain.handle(IPC.setSettings, (_e, patch: Partial<AppSettings>) => settings.set(patch))
+  ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE }))
+  ipcMain.handle(IPC.loadMarketData, (_e, source: string, tf: Timeframe, opts: LoadOptions) =>
+    python.loadMarketData(source, tf, opts ?? {})
+  )
+  ipcMain.handle(IPC.getDatasetInfo, (_e, source: string) => python.getDatasetInfo(source))
+  ipcMain.handle(IPC.pickDataset, async (_e, kind: PickKind) => {
+    const opts =
+      kind === 'file'
+        ? {
+            properties: ['openFile' as const],
+            filters: [{ name: 'OHLCV data', extensions: ['parquet', 'csv'] }]
+          }
+        : { properties: ['openDirectory' as const] }
+    const r = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
   })
-  ipcMain.handle(IPC.pickDataset, async () => {
-    const r = await dialog.showOpenDialog({
-      properties: ['openFile', 'openDirectory'],
-      filters: [{ name: 'Datasets', extensions: ['parquet', 'csv'] }]
-    })
-    return r.canceled ? null : r.filePaths[0]
-  })
-  ipcMain.handle(IPC.loadMarketData, () => {
-    throw new Error(NOT_IMPL_DATA)
-  })
-  ipcMain.handle(IPC.getDatasetInfo, () => {
-    throw new Error(NOT_IMPL_DATA)
-  })
-  ipcMain.handle(IPC.runIndicator, () => {
-    throw new Error('Not implemented (Phase 2)')
-  })
-  ipcMain.handle(IPC.watchScript, () => {
-    throw new Error('Not implemented (Phase 2)')
-  })
-  ipcMain.handle(IPC.unwatchScript, () => undefined)
-  ipcMain.handle(IPC.runBacktest, () => {
-    throw new Error('Not implemented (Phase 3)')
+  ipcMain.handle(IPC.smokeReport, async (_e, ev: SmokeEvent) => {
+    if (!SMOKE) return
+    console.log(ev.line)
+    if (!ev.final) return
+    let code = ev.final.ok ? 0 : 1
+    try {
+      const png = join(app.getPath('temp'), 'backtest-workshop-smoke.png')
+      await mkdir(app.getPath('temp'), { recursive: true })
+      const img = await mainWindow!.webContents.capturePage()
+      await writeFile(png, img.toPNG())
+      console.log(`SMOKE_SCREENSHOT ${png}`)
+    } catch (e) {
+      console.log(`SMOKE_FAIL screenshot: ${(e as Error).message}`)
+      code = 1
+    }
+    python.dispose()
+    app.exit(code)
   })
 }
 
@@ -57,7 +68,7 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
-    backgroundColor: '#0b0e14',
+    backgroundColor: settings.get().theme === 'dark' ? '#0d1017' : '#f4f5f7',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -65,6 +76,8 @@ function createWindow(): void {
       sandbox: true
     }
   })
+  mainWindow = win
+  win.on('closed', () => (mainWindow = null))
   const devUrl = process.env.VITE_DEV_SERVER_URL
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -78,6 +91,7 @@ app.whenReady().then(() => {
   })
 })
 
+app.on('before-quit', () => python.dispose())
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform !== 'darwin' || SMOKE) app.quit()
 })

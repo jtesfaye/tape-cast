@@ -1,12 +1,35 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-bg: #0b0e14;
-  --color-panel: #11151d;
-  --color-border: #222a38;
-  --color-fg: #d5dae3;
-  --color-muted: #7b8496;
-  --color-accent: #3b82f6;
+/* Theme tokens: dark (low glare) by default, `.light` overrides. */
+:root {
+  --c-bg: #0d1017;
+  --c-panel: #131821;
+  --c-border: #232a36;
+  --c-fg: #cfd5df;
+  --c-muted: #7e889a;
+  --c-accent: #3b6fd4;
+  --c-hover: rgba(255, 255, 255, 0.06);
+  color-scheme: dark;
+}
+:root.light {
+  --c-bg: #fafbfc;
+  --c-panel: #eff1f4;
+  --c-border: #d6dae1;
+  --c-fg: #1d2330;
+  --c-muted: #667084;
+  --c-accent: #2f62c9;
+  --c-hover: rgba(0, 0, 0, 0.06);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-panel: var(--c-panel);
+  --color-border: var(--c-border);
+  --color-fg: var(--c-fg);
+  --color-muted: var(--c-muted);
+  --color-accent: var(--c-accent);
+  --color-hover: var(--c-hover);
 }
 
 html,
@@ -17,9 +40,13 @@ body,
 }
 
 body {
-  background: var(--color-bg);
-  color: var(--color-fg);
+  background: var(--c-bg);
+  color: var(--c-fg);
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
   font-size: 13px;
   overflow: hidden;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
 }
