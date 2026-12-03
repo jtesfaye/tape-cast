@@ -1,5 +1,4 @@
-"""Data loaders (databento .dbn.zst dirs, parquet, csv). Implemented in Phase 1.2.
-
-Notes: skip files starting with '._'; exclude spread symbols containing '-';
-front month = highest daily-volume outright.
-"""
+"""Convenience re-exports of the data-loading API."""
+from .dataset import Dataset  # noqa: F401
+from .databento_loader import is_databento_dir  # noqa: F401
+from .generic_loader import load_generic, parse_time_arg  # noqa: F401

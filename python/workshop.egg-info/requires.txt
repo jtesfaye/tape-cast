@@ -1,4 +1,0 @@
-databento
-pandas
-pyarrow
-pytest

@@ -1,6 +1,6 @@
 from workshop.cli import main
 
 
-def test_cli_info(capsys):
-    assert main(["info"]) == 0
+def test_cli_version(capsys):
+    assert main(["version"]) == 0
     assert "workshop" in capsys.readouterr().out
