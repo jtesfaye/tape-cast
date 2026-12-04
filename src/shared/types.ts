@@ -194,6 +194,8 @@ export interface AppSettings {
   activeScriptPath: string | null
   /** parameter overrides, per script path */
   scriptParams: Record<string, ParamMap>
+  /** a single indicator run is killed (worker restarted) after this many seconds */
+  indicatorTimeoutSec: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -205,7 +207,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   drawerOpen: true,
   pythonPath: null,
   activeScriptPath: null,
-  scriptParams: {}
+  scriptParams: {},
+  indicatorTimeoutSec: 30
 }
 
 /** Mirrors `python -m workshop.cli info` output. */
@@ -284,4 +287,6 @@ export interface RuntimeFlags {
   smoke: boolean
   /** which smoke pass is running (null when not in smoke mode) */
   smokePass: SmokePass | null
+  /** smoke mode only: temp copies of ema.py / fvg.py that main rewrites ("saves") for the perf measurement */
+  smokeScripts?: { ema: string; fvg: string } | null
 }

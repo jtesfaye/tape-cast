@@ -28,6 +28,9 @@ export function sanitize(raw: Partial<AppSettings>, defaultScriptPath: string | 
   const s: AppSettings = { ...DEFAULT_SETTINGS, activeScriptPath: defaultScriptPath }
   if (typeof raw.activeScriptPath === 'string' && raw.activeScriptPath) s.activeScriptPath = raw.activeScriptPath
   s.scriptParams = sanitizeScriptParams(raw.scriptParams)
+  if (typeof raw.indicatorTimeoutSec === 'number' && raw.indicatorTimeoutSec >= 1 && raw.indicatorTimeoutSec <= 3600) {
+    s.indicatorTimeoutSec = Math.round(raw.indicatorTimeoutSec)
+  }
   if (raw.theme === 'dark' || raw.theme === 'light') s.theme = raw.theme
   if (typeof raw.datasetPath === 'string' && raw.datasetPath) s.datasetPath = raw.datasetPath
   if (raw.timeframe && TIMEFRAMES.includes(raw.timeframe) && raw.timeframe !== '15s') s.timeframe = raw.timeframe

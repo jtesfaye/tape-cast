@@ -44,6 +44,8 @@ export interface SmokeEvent {
   line: string
   /** when set, main takes the screenshot and quits with this result */
   final?: { ok: boolean }
+  /** smoke only: main re-saves this script atomically (temp file + rename) like an editor would */
+  touchScript?: string
 }
 
 /** Payload of the `scriptChanged` event. */

@@ -1,41 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { indicatorRunArgs } from './pythonBridge'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PythonBridge } from './pythonBridge'
 
-describe('indicatorRunArgs', () => {
-  it('builds an argv array (no shell string): paths with spaces and JSON stay single arguments', () => {
-    const args = indicatorRunArgs(
-      {
-        scriptPath: '/my repo/indicators/ema.py',
-        source: '/Volumes/My Passport/data dir',
-        timeframe: '5m',
-        start: 1000,
-        end: 2000,
-        maxBars: 5000,
-        params: { length: 50, color: '#fff', flag: true }
-      },
-      '/tmp/out file.json'
-    )
-    expect(args).toEqual([
-      'indicator', 'run',
-      '--script', '/my repo/indicators/ema.py',
-      '--source', '/Volumes/My Passport/data dir',
-      '--timeframe', '5m',
-      '--max-bars', '5000',
-      '--params-json', '{"length":50,"color":"#fff","flag":true}',
-      '--out', '/tmp/out file.json',
-      '--start', '1000',
-      '--end', '2000'
-    ])
+const mk = (python: string | null) =>
+  new PythonBridge({
+    repoRoot: process.cwd(),
+    tempDir: join(mkdtempSync(join(tmpdir(), 'wk-pb-')), 'tmp'),
+    getPythonPath: () => python,
+    onProgress: () => undefined
   })
 
-  it('omits start/end when absent, defaults max bars and params', () => {
-    const args = indicatorRunArgs(
-      { scriptPath: '/s.py', source: '/d', timeframe: '1h', params: undefined as never },
-      '/o.json'
-    )
-    expect(args).not.toContain('--start')
-    expect(args).not.toContain('--end')
-    expect(args[args.indexOf('--max-bars') + 1]).toBe('300000')
-    expect(args[args.indexOf('--params-json') + 1]).toBe('{}')
+describe('PythonBridge (data loads)', () => {
+  it('reports a missing dataset as SOURCE_NOT_FOUND without spawning anything', async () => {
+    const r = await mk('/definitely/not/python').loadMarketData('/no/such/dataset', '5m', {})
+    expect(r).toMatchObject({ ok: false, error: { code: 'SOURCE_NOT_FOUND' } })
+    const i = await mk('/definitely/not/python').getDatasetInfo('/no/such/dataset')
+    expect(i).toMatchObject({ ok: false, error: { code: 'SOURCE_NOT_FOUND' } })
+  })
+
+  it('reports a missing interpreter as SPAWN_FAILED', async () => {
+    const r = await mk('/definitely/not/python').loadMarketData(tmpdir(), '5m', {})
+    expect(r).toMatchObject({ ok: false, error: { code: 'SPAWN_FAILED' } })
   })
 })

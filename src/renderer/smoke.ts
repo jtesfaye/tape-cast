@@ -35,6 +35,52 @@ async function waitIndicator(tf: Timeframe, timeoutMs: number) {
   }
 }
 
+/** smoke fails if the median save -> applied time reaches this (target is 400 ms; see SMOKE_PERF output) */
+const PERF_GUARD_MS = 1000
+
+const median = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+
+/**
+ * Real save -> chart loop: main re-saves the script like an editor (temp file + rename); the file watcher
+ * triggers a run through the persistent worker; we read the store's save -> applied round trip
+ * (from the file mtime to the output being applied) five times, warm.
+ */
+async function perfSave(scriptPath: string, label: string, limitMs: number | null): Promise<void> {
+  const sc = useScriptStore
+  await sc.getState().selectScript(scriptPath)
+  await waitIndicator('5m', 60_000) // first run on this script (worker + bars already warm)
+  const round: number[] = []
+  const runner: number[] = []
+  const detect: number[] = []
+  for (let i = 0; i < 5; i++) {
+    await sleep(400)
+    const prev = sc.getState().timings
+    await workspace.reportSmoke('', undefined, scriptPath) // main saves the file
+    const t0 = Date.now()
+    for (;;) {
+      const s = sc.getState()
+      if (s.scriptStatus.kind === 'error') throw new SmokeFail(`${label}: ${s.scriptStatus.traceback.slice(-200)}`)
+      if (s.timings && s.timings !== prev && s.timings.reason === 'file' && s.scriptStatus.kind === 'synced') {
+        round.push(s.timings.roundTripMs)
+        runner.push(s.timings.runnerMs ?? -1)
+        detect.push(s.timings.detectLatencyMs ?? -1)
+        break
+      }
+      if (Date.now() - t0 > 20_000) throw new SmokeFail(`${label}: no reload after save #${i + 1}`)
+      await sleep(5)
+    }
+  }
+  const m = median(round)
+  await workspace.reportSmoke(
+    `SMOKE_PERF script=${label} tf=5m save_to_applied_ms=${Math.round(m)} runner_total_ms=${median(runner)} ` +
+      `detect_ms=${Math.round(median(detect))} samples=[${round.map((x) => Math.round(x)).join(',')}]`
+  )
+  if (limitMs !== null && m >= limitMs) throw new SmokeFail(`${label}: save->applied median ${Math.round(m)}ms >= ${limitMs}ms`)
+}
+
 /** The 48px top bar must fit the window: nothing clipped, nothing wrapped. */
 function layoutProblem(): string | null {
   const header = document.querySelector('header')
@@ -85,6 +131,16 @@ async function passMain(): Promise<void> {
   const problem = layoutProblem()
   if (problem) throw new SmokeFail(`layout: ${problem}`)
   await workspace.reportSmoke(`SMOKE_LAYOUT_OK width=${window.innerWidth}`)
+
+  // Save -> overlays-applied latency through the real watcher + persistent worker (warm, 5m default window).
+  const scripts = (await workspace.getRuntimeFlags()).smokeScripts
+  if (!scripts) throw new SmokeFail('no smoke scripts provided by main')
+  void st().setTimeframe('5m')
+  await waitRendered('5m', 80_000)
+  // Target is < 400 ms (printed above for every run). The assertion is only a regression guard (the old
+  // one-process-per-run path took 3-4 s): wall-clock numbers swing with machine load.
+  await perfSave(scripts.fvg, 'perf_fvg.py', PERF_GUARD_MS)
+  await perfSave(scripts.ema, 'perf_ema.py', PERF_GUARD_MS)
 }
 
 /** Pass 2: change theme + timeframe via the store, confirm main stored them, quit. */

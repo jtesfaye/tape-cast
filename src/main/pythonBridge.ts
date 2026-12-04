@@ -5,12 +5,9 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
   DatasetInfo,
-  IndicatorOutputPayload,
   LoadOptions,
   LoadProgress,
   Result,
-  RunIndicatorRequest,
-  ScriptDescription,
   Timeframe,
   WorkshopErrorCode
 } from '../shared/types'
@@ -42,7 +39,7 @@ const TAIL_BYTES = 6000
  * Runs `python -m workshop.cli ...` as a child process (array args, no shell).
  * Only one request is in flight at a time: starting a new one aborts the previous.
  */
-export type Slot = 'data' | 'indicator' | 'describe'
+export type Slot = 'data'
 
 export class PythonBridge {
   /** One in-flight process per slot: a new request aborts the previous one of the same slot. */
@@ -156,39 +153,6 @@ export class PythonBridge {
     })
   }
 
-  /**
-   * Run an indicator script on the given bars. Script errors come back as
-   * `meta.error` (exit 0); only runner failures reject. A new run aborts the previous one.
-   */
-  async runIndicator(req: RunIndicatorRequest): Promise<Result<IndicatorOutputPayload>> {
-    return this.wrap(async () => {
-      requireScript(req.scriptPath)
-      requireSource(req.source)
-      await mkdir(this.opts.tempDir, { recursive: true })
-      const out = join(this.opts.tempDir, `indicator-${randomUUID()}.json`)
-      try {
-        await this.run(indicatorRunArgs(req, out), 'indicator')
-        return await readJson<IndicatorOutputPayload>(out)
-      } finally {
-        await unlink(out).catch(() => undefined)
-      }
-    })
-  }
-
-  async describeScript(scriptPath: string): Promise<Result<ScriptDescription>> {
-    return this.wrap(async () => {
-      requireScript(scriptPath)
-      await mkdir(this.opts.tempDir, { recursive: true })
-      const out = join(this.opts.tempDir, `describe-${randomUUID()}.json`)
-      try {
-        await this.run(['indicator', 'describe', '--script', scriptPath, '--out', out], 'describe')
-        return await readJson<ScriptDescription>(out)
-      } finally {
-        await unlink(out).catch(() => undefined)
-      }
-    })
-  }
-
   private async wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
     try {
       return { ok: true, data: await fn() }
@@ -203,26 +167,6 @@ export class PythonBridge {
   dispose(): void {
     for (const slot of [...this.current.keys()]) this.abortSlot(slot)
   }
-}
-
-/** CLI arguments for `indicator run` (array form, never joined into a shell string). */
-export function indicatorRunArgs(req: RunIndicatorRequest, out: string): string[] {
-  const args = [
-    'indicator', 'run',
-    '--script', req.scriptPath,
-    '--source', req.source,
-    '--timeframe', req.timeframe,
-    '--max-bars', String(req.maxBars ?? DEFAULT_MAX_BARS),
-    '--params-json', JSON.stringify(req.params ?? {}),
-    '--out', out
-  ]
-  if (req.start !== undefined) args.push('--start', String(req.start))
-  if (req.end !== undefined) args.push('--end', String(req.end))
-  return args
-}
-
-function requireScript(path: string): void {
-  if (!existsSync(path)) throw new BridgeError('SCRIPT_NOT_FOUND', `Script not found: ${path}`)
 }
 
 function requireSource(source: string): void {

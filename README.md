@@ -96,9 +96,11 @@ example scripts in `indicators/`, and the app wiring below. **Not yet:** drawing
 parameter/script UI in the drawer (next steps).
 
 **Flow.** `useScriptStore` (renderer) → `WorkspaceService.watchScript / runIndicator / describeScript / pickScript /
-readScriptText` → preload → main (`ScriptWatcher` + `PythonBridge`) → `.venv/bin/python -m workshop.cli indicator …`.
-The default script is `<repo>/indicators/ema.py`; the active script, Auto-Reload and per-script parameter overrides
-are stored in `<userData>/settings.json` (`activeScriptPath`, `autoReload`, `scriptParams`).
+readScriptText` → preload → main (`ScriptWatcher` + `IndicatorWorkerClient`) → a **persistent Python worker**
+(`.venv/bin/python -m workshop.cli worker`). The default script is `<repo>/indicators/ema.py`; the active script,
+Auto-Reload, per-script parameter overrides and the run timeout are stored in `<userData>/settings.json`
+(`activeScriptPath`, `autoReload`, `scriptParams`, `indicatorTimeoutSec` = 30). The one-shot
+`python -m workshop.cli indicator run|describe` still works (used by tests / scripting).
 
 **Watcher** (chokidar 4, main process). One script at a time (a new watch replaces the old one; closed on quit). The
 script's *directory* is watched (depth 0, everything except the target ignored) so atomic saves (temp file + rename,
@@ -110,17 +112,42 @@ unchanged mtime is dropped. Measured save → detected: ~52 ms (10/10 saves, in-
 `end = last loaded bar`, `maxBars`. Triggers: file change (only if Auto-Reload), Run Indicator button, Cmd/Ctrl+R,
 parameter change (debounced 200 ms), new bars (dataset / timeframe / range change), script switch. Only one run is in
 flight; triggers that arrive meanwhile are coalesced into **one** more run using the latest state, and a result for
-bars/script that changed during the run is discarded. In main a new indicator run also kills the previous Python
-process (separate slot: it never aborts data loads). Script errors come back as `meta.error` (traceback) and keep the
-last good output; runner failures reject.
+bars/script that changed during the run is discarded. Script errors come back as `meta.error` (traceback) and keep the
+last good output; runner failures reject. Data loads use their own one-shot process and are never affected.
+
+**Indicator worker** (`src/main/indicatorWorker.ts` ↔ `python/workshop/indicators/worker.py`). Started lazily (warmed
+after the window loads so Python's ~1 s start-up is hidden) and kept alive. Protocol: newline-delimited JSON on
+stdin/stdout with request ids (`describe`, `run`, `ping`, `shutdown`), one line back per request, an initial
+`{"event":"ready"}`. Results are returned **inline** (one stdout line): measured ≈ 85 ms to serialize 23k points in
+Python and a few ms to parse in Node, i.e. no faster alternative worth a temp file. Script `print()` and any other stdout
+output (incl. C-level writes / child processes) is redirected to stderr (the protocol uses a private dup of fd 1). The
+worker caches the loaded bars per `(source, timeframe, start, end, max_bars, cache-file mtime/size)` — a hit reports
+`load_ms: 0`; any rebuild of the parquet cache changes the key. Scripts get a *copy* of the frame, and **every run
+recompiles the script from source** (no stale code, no bytecode cache). Output values are rounded to the data's price
+precision + 2 guard digits (NQ: 4 decimals).
+- **Timeout**: a run that exceeds `indicatorTimeoutSec` (default 30; the clock starts when the worker is ready, so
+  Python start-up never counts) → the worker is killed and restarted and the run resolves with an error payload
+  `meta.error = "Timed out after 30s: …"` (shown as *Runtime Error*).
+- **Crash** (`os._exit`, segfault, OOM): the run resolves with an error payload ("The indicator worker process died
+  (exit code 3 / signal SIGSEGV) …" + stderr tail); the worker restarts on the next request. `sys.exit()` inside a
+  script is just a script error and does not kill the worker.
+- **Superseding**: requests are sent one at a time; of several waiting runs only the newest is kept. A newer run
+  arriving while one executes lets the old one finish and **drops its result**; if the old one is still running after
+  2 s the worker is killed and restarted so the newest run is not stuck behind it. `describe` requests are never dropped.
 
 **Status pill** (top bar): script filename (click to pick another `.py`) + dot + `Idle` | `Running...` |
 `Synced 42ms` | `Syntax Error` | `Runtime Error` (Syntax Error when the traceback's last line is
 SyntaxError/IndentationError/TabError). The text is shown at ≥ 1280 px; below that only the dot (tooltip has the rest).
 **`Synced N ms` is the round trip**: from the file's mtime (for saves; for other triggers from the click/param
-change) until the output was applied in the store — it includes the 50 ms debounce, Python start-up (~0.4 s for
-pandas) and data load. The runner's own `meta.total_ms` (excludes process start) and the save → detect latency are kept
-in `useScriptStore().timings`.
+change) until the output was applied in the store — it includes the 50 ms debounce, the worker round trip and the
+IPC. The runner's own `meta.total_ms` and the save → detect latency are kept in `useScriptStore().timings`.
+
+**Performance** (warm, 5m default window = 23,584 bars, `npm run smoke`: real watcher → persistent worker → store,
+median of 5 atomic saves of a copy of the script): `fvg.py` **248 ms**, `ema.py` **246 ms** save → applied (≈ 55 ms
+detect + runner 193 / 30 ms + serialization/IPC ≈ 150 ms for ema's 1 MB of line points; individual saves ranged
+186–454 ms). Before the worker (one Python process per run) it was ≈ 3–4 s. First run after start-up or after a
+restart still pays ~1 s (imports + bar load). The remaining cost for line-heavy indicators is JSON of 23k point
+objects; a columnar wire format would roughly halve it if ever needed.
 
 **Shortcuts.** Cmd/Ctrl+R = Run Indicator (renderer keydown, `preventDefault`). The app menu has no Reload accelerator
 (dev only: Cmd/Ctrl+Shift+R and DevTools; none in production). Run Backtest remains a disabled Phase 3 placeholder.

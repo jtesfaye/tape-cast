@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
+import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { IPC, type SmokeEvent } from '../shared/ipc'
@@ -11,6 +12,7 @@ import type {
   SmokePass,
   Timeframe
 } from '../shared/types'
+import { IndicatorWorkerClient } from './indicatorWorker'
 import { PythonBridge } from './pythonBridge'
 import { ScriptWatcher } from './scriptWatcher'
 import { SettingsStore } from './settings'
@@ -43,18 +45,50 @@ const python = new PythonBridge({
   onProgress: (p) => mainWindow?.webContents.send(IPC.loadProgress, p)
 })
 
+/** Persistent Python worker: started lazily (warmed after the window loads), restarted on crash/timeout. */
+const indicatorWorker = new IndicatorWorkerClient({
+  repoRoot,
+  getPythonPath: () => settings.get().pythonPath,
+  getTimeoutMs: () => settings.get().indicatorTimeoutSec * 1000,
+  log: (m) => console.log(m)
+})
+
+/** Smoke mode: temp copies of two example scripts that the perf pass "saves" over and over. */
+const SMOKE_SCRIPT_DIR = join(app.getPath('temp'), 'backtest-workshop-smoke-scripts')
+const smokeScripts = SMOKE
+  ? { ema: join(SMOKE_SCRIPT_DIR, 'perf_ema.py'), fvg: join(SMOKE_SCRIPT_DIR, 'perf_fvg.py') }
+  : null
+const smokeOriginals = new Map<string, string>()
+if (smokeScripts) {
+  mkdirSync(SMOKE_SCRIPT_DIR, { recursive: true })
+  for (const [key, dest] of Object.entries(smokeScripts)) {
+    copyFileSync(join(repoRoot, 'indicators', `${key}.py`), dest)
+    smokeOriginals.set(dest, readFileSync(dest, 'utf8'))
+  }
+}
+let smokeSaves = 0
+
+/** Re-save a smoke script the way editors do (write temp file, rename over the target). */
+function smokeTouch(path: string): void {
+  const base = smokeOriginals.get(path)
+  if (base === undefined) return
+  const tmp = `${path}.tmp${++smokeSaves}`
+  writeFileSync(tmp, `${base}\n# smoke save ${smokeSaves}\n`)
+  renameSync(tmp, path)
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.getSettings, () => settings.get())
   ipcMain.handle(IPC.setSettings, (_e, patch: Partial<AppSettings>) => settings.set(patch))
-  ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE, smokePass: SMOKE_PASS }))
+  ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE, smokePass: SMOKE_PASS, smokeScripts }))
   ipcMain.handle(IPC.loadMarketData, (_e, source: string, tf: Timeframe, opts: LoadOptions) =>
     python.loadMarketData(source, tf, opts ?? {})
   )
   ipcMain.handle(IPC.getDatasetInfo, (_e, source: string) => python.getDatasetInfo(source))
 
   // ---- indicator scripts ----
-  ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => python.runIndicator(req))
-  ipcMain.handle(IPC.describeScript, (_e, path: string) => python.describeScript(path))
+  ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => indicatorWorker.run(req))
+  ipcMain.handle(IPC.describeScript, (_e, path: string) => indicatorWorker.describe(path))
   ipcMain.handle(IPC.watchScript, async (_e, path: string): Promise<Result<{ watchId: string }>> => {
     try {
       return { ok: true, data: { watchId: await watcher.watch(path) } }
@@ -101,7 +135,8 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.smokeReport, async (_e, ev: SmokeEvent) => {
     if (!SMOKE) return
-    console.log(ev.line)
+    if (ev.touchScript) smokeTouch(ev.touchScript)
+    if (ev.line) console.log(ev.line)
     if (!ev.final) return
     let code = ev.final.ok ? 0 : 1
     try {
@@ -119,6 +154,7 @@ function registerIpc(): void {
       code = 1
     }
     python.dispose()
+    indicatorWorker.dispose()
     await watcher.stop()
     app.exit(code)
   })
@@ -140,6 +176,7 @@ function createWindow(): void {
     }
   })
   mainWindow = win
+  win.webContents.once('did-finish-load', () => indicatorWorker.warmUp()) // hide Python start-up
   win.on('closed', () => (mainWindow = null))
   const devUrl = process.env.VITE_DEV_SERVER_URL
   if (devUrl) void win.loadURL(devUrl)
@@ -181,6 +218,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   python.dispose()
+  indicatorWorker.dispose()
   void watcher.stop()
 })
 app.on('window-all-closed', () => {

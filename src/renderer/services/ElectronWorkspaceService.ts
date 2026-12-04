@@ -38,8 +38,8 @@ export class ElectronWorkspaceService implements WorkspaceService {
   pickDataset: WorkspaceService['pickDataset'] = async (kind) => this.bridge.pickDataset(kind)
   onLoadProgress: WorkspaceService['onLoadProgress'] = (cb) => this.bridge.onLoadProgress(cb)
   getRuntimeFlags: WorkspaceService['getRuntimeFlags'] = async () => this.bridge.getRuntime()
-  reportSmoke: WorkspaceService['reportSmoke'] = async (line, final) =>
-    this.bridge.smokeReport({ line, final })
+  reportSmoke: WorkspaceService['reportSmoke'] = async (line, final, touchScript) =>
+    this.bridge.smokeReport({ line, final, touchScript })
 
   // ---- indicator scripts ----
   runIndicator: WorkspaceService['runIndicator'] = async (scriptPath, dataPath, params, window) =>

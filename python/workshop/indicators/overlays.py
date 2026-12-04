@@ -59,13 +59,13 @@ def to_epoch(t: Any, where: str) -> int:
     raise OverlayError(f"{where}: time must be a pd.Timestamp or integer epoch seconds, got {type(t).__name__}")
 
 
-def to_number(v: Any, where: str) -> float:
+def to_number(v: Any, where: str, decimals: int = 6) -> float:
     if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)):
         raise OverlayError(f"{where}: expected a number, got {v!r} ({type(v).__name__})")
     f = float(v)
     if not math.isfinite(f):
         raise OverlayError(f"{where}: number is NaN/inf")
-    return round(f, 6)
+    return round(f, decimals)
 
 
 def check_color(c: Any, where: str) -> str:
@@ -102,7 +102,7 @@ def _check_keys(d: dict, allowed: set, where: str) -> None:
 
 # ---------- line data ----------
 
-def _series_points(s: pd.Series, where: str) -> list[dict]:
+def _series_points(s: pd.Series, where: str, decimals: int = 6) -> list[dict]:
     idx = s.index
     if isinstance(idx, pd.DatetimeIndex):
         idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
@@ -122,7 +122,7 @@ def _series_points(s: pd.Series, where: str) -> list[dict]:
     except (TypeError, ValueError) as e:
         raise OverlayError(f"{where}: Series values must be numeric ({e})") from None
     keep = np.isfinite(vals)  # drops NaN and +-inf
-    times, vals = times[keep], np.round(vals[keep], 6)
+    times, vals = times[keep], np.round(vals[keep], decimals)
     return _finish_points(times, vals)
 
 
@@ -136,9 +136,9 @@ def _finish_points(times: np.ndarray, vals: np.ndarray) -> list[dict]:
     return [{"time": t, "value": v} for t, v in zip(times.tolist(), vals.tolist())]
 
 
-def _points(data: Any, where: str) -> list[dict]:
+def _points(data: Any, where: str, decimals: int = 6) -> list[dict]:
     if isinstance(data, pd.Series):
-        return _series_points(data, where)
+        return _series_points(data, where, decimals)
     if isinstance(data, (list, tuple)):
         times: list[int] = []
         vals: list[float] = []
@@ -154,14 +154,14 @@ def _points(data: Any, where: str) -> list[dict]:
             if v is None or (isinstance(v, float) and not math.isfinite(v)):
                 continue  # gaps are dropped, like NaN in a Series
             times.append(to_epoch(t, w))
-            vals.append(to_number(v, w + ".value"))
+            vals.append(to_number(v, w + ".value", decimals))
         return _finish_points(np.asarray(times, dtype="int64"), np.asarray(vals, dtype="float64"))
     raise OverlayError(f"{where}: data must be a pandas Series or a list of {{time, value}}, got {type(data).__name__}")
 
 
 # ---------- categories ----------
 
-def _norm_lines(items: list, out_ids: set) -> list[dict]:
+def _norm_lines(items: list, out_ids: set, decimals: int = 6) -> list[dict]:
     res = []
     for i, it in enumerate(items):
         w = f"lines[{i}]"
@@ -183,7 +183,7 @@ def _norm_lines(items: list, out_ids: set) -> list[dict]:
             "color": check_color(it.get("color", "#3b82f6"), w + ".color"),
             "lineWidth": int(lw),
             "pane": pane,
-            "data": _points(it["data"], w + ".data"),
+            "data": _points(it["data"], w + ".data", decimals),
         }
         if it.get("lineStyle") is not None:  # optional extension (not in spec 4.1)
             line["lineStyle"] = _choice(it["lineStyle"], LINE_STYLES, w + ".lineStyle")
@@ -191,7 +191,7 @@ def _norm_lines(items: list, out_ids: set) -> list[dict]:
     return res
 
 
-def _norm_zones(items: list) -> list[dict]:
+def _norm_zones(items: list, decimals: int = 6) -> list[dict]:
     res, ids = [], set()
     for i, it in enumerate(items):
         w = f"zones[{i}]"
@@ -206,7 +206,8 @@ def _norm_zones(items: list) -> list[dict]:
         start, end = to_epoch(it["startTime"], w + ".startTime"), to_epoch(it["endTime"], w + ".endTime")
         if end < start:
             raise OverlayError(f"{w}: endTime {end} is before startTime {start}")
-        a, b = to_number(it["topPrice"], w + ".topPrice"), to_number(it["bottomPrice"], w + ".bottomPrice")
+        a = to_number(it["topPrice"], w + ".topPrice", decimals)
+        b = to_number(it["bottomPrice"], w + ".bottomPrice", decimals)
         res.append({
             "id": zid, "label": _str(it.get("label"), w + ".label"),
             "startTime": start, "endTime": end,
@@ -217,7 +218,7 @@ def _norm_zones(items: list) -> list[dict]:
     return res
 
 
-def _norm_levels(items: list) -> list[dict]:
+def _norm_levels(items: list, decimals: int = 6) -> list[dict]:
     res, ids = [], set()
     for i, it in enumerate(items):
         w = f"horizontal_levels[{i}]"
@@ -235,7 +236,7 @@ def _norm_levels(items: list) -> list[dict]:
             raise OverlayError(f"{w}: endTime {end} is before startTime {start}")
         res.append({
             "id": lid, "label": _str(it.get("label"), w + ".label"),
-            "price": to_number(it["price"], w + ".price"),
+            "price": to_number(it["price"], w + ".price", decimals),
             "startTime": start, "endTime": end,
             "color": check_color(it.get("color", "#f59e0b"), w + ".color"),
             "lineStyle": _choice(it.get("lineStyle", "solid"), LINE_STYLES, w + ".lineStyle"),
@@ -262,7 +263,7 @@ def _norm_markers(items: list) -> list[dict]:
     return res
 
 
-def normalize_overlays(result: Any) -> dict:
+def normalize_overlays(result: Any, decimals: int = 6) -> dict:
     """compute() return value -> ``{"lines": [...], "zones": [...], "horizontal_levels": [...], "markers": [...]}``."""
     if isinstance(result, dict) and isinstance(result.get("overlays"), dict):
         result = result["overlays"]
@@ -283,8 +284,8 @@ def normalize_overlays(result: Any) -> dict:
             raise OverlayError(f"{c}: expected a list, got {type(v).__name__}")
         lists[c] = list(v)
     return {
-        "lines": _norm_lines(lists["lines"], set()),
-        "zones": _norm_zones(lists["zones"]),
-        "horizontal_levels": _norm_levels(lists["horizontal_levels"]),
+        "lines": _norm_lines(lists["lines"], set(), decimals),
+        "zones": _norm_zones(lists["zones"], decimals),
+        "horizontal_levels": _norm_levels(lists["horizontal_levels"], decimals),
         "markers": _norm_markers(lists["markers"]),
     }

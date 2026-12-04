@@ -12,7 +12,9 @@ import { buildAll } from './build.mjs'
 
 const require = createRequire(import.meta.url)
 const electronPath = require('electron')
-const TIMEOUT_MS = 90_000
+// per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
+// renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
+const TIMEOUT_MS = { main: 180_000, 'persist-set': 90_000, 'persist-check': 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
@@ -25,7 +27,9 @@ const PASSES = [
       /^SMOKE_OK .* tf=1h$/m,
       /^SMOKE_INDICATOR_OK tf=5m script=ema\.py status="Synced \d+ms" lines=1 /m,
       /^SMOKE_INDICATOR_OK tf=1h script=ema\.py status="Synced \d+ms" lines=1 /m,
-      /^SMOKE_LAYOUT_OK /m
+      /^SMOKE_LAYOUT_OK /m,
+      /^SMOKE_PERF script=perf_fvg\.py tf=5m save_to_applied_ms=\d+ /m,
+      /^SMOKE_PERF script=perf_ema\.py tf=5m save_to_applied_ms=\d+ /m
     ]
   },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
@@ -54,9 +58,9 @@ function runPass(pass) {
       process.stdout.write(d)
     })
     const timer = setTimeout(() => {
-      console.error(`SMOKE_FAIL [${pass.name}] timeout after ${TIMEOUT_MS / 1000}s`)
+      console.error(`SMOKE_FAIL [${pass.name}] timeout after ${TIMEOUT_MS[pass.name] / 1000}s`)
       child.kill('SIGKILL')
-    }, TIMEOUT_MS)
+    }, TIMEOUT_MS[pass.name])
     child.on('exit', (code, signal) => {
       clearTimeout(timer)
       const missing = pass.expect.filter((re) => !re.test(out))

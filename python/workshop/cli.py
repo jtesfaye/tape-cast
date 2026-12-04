@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     ir.add_argument("--params-json", help="JSON object of parameter overrides")
     ir.add_argument("--params-file", help="file containing a JSON object of parameter overrides")
     ir.add_argument("--out", required=True)
+    sub.add_parser("worker", help="Persistent indicator worker (JSON lines on stdin/stdout)")
     idsc = isub.add_parser("describe", help="List a script's PARAMS")
     idsc.add_argument("--script", required=True)
     idsc.add_argument("--out", required=True)
@@ -103,12 +104,7 @@ def cmd_indicator(args) -> int:
     end = parse_time_arg(args.end) if args.end else None
     payload = runner.run_indicator(args.script, args.source, args.timeframe, start=start, end=end,
                                    max_bars=args.max_bars, overrides=overrides)
-    try:
-        runner.write_output(payload, args.out)
-    except ValueError:  # non-JSON-safe content slipped through: report as a script error
-        payload["overlays"] = runner.empty_overlays()
-        payload["meta"]["error"] = "Indicator output is not valid strict JSON:\n" + traceback.format_exc()
-        runner.write_output(payload, args.out)
+    runner.write_output(payload, args.out)  # strict JSON; a non-finite value becomes meta.error in place
     m = payload["meta"]
     print(json.dumps({"ok": m["error"] is None, "out": args.out, "error": _first_line(m["error"]),
                       "execution_ms": m["execution_ms"], "load_ms": m["load_ms"], "total_ms": m["total_ms"]}))
@@ -132,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_load(args)
         if args.command == "indicator":
             return cmd_indicator(args)
+        if args.command == "worker":
+            from .indicators.worker import main as worker_main
+
+            return worker_main()
         parser.print_help()
         return 0
     except Exception:

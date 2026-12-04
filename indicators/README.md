@@ -56,6 +56,15 @@ Colors: `#rrggbb[aa]`, `rgb()/rgba()`, `hsl()` or a CSS color name.
 return value, bad params) `meta.error` holds the full traceback (your file and line are in it), the overlays are empty
 and the process still exits 0. Only runner failures (bad CLI args, missing script/dataset) exit non-zero.
 
+### How the app runs your script
+The app keeps one long-lived Python worker (`python -m workshop.cli worker`) so a save -> chart reload takes a few
+hundred milliseconds instead of seconds. For you this means: the script **and any helper `.py` files it imports from
+its own folder are re-read on every run** (no stale code); `df` is a fresh copy each time (mutating it is safe);
+module-level state does not survive between runs; heavy libraries (pandas, numpy) stay loaded. `print()` goes to the
+worker's stderr. A run that takes longer than the timeout (setting `indicatorTimeoutSec`, default 30 s) is killed and
+shown as an error; so is a script that crashes the interpreter (`os._exit`, native crash). `sys.exit()` is just an
+error. Output values are rounded to the data's price precision + 2 digits (NQ: 4 decimals) to keep payloads small.
+
 ## Examples
 | file | shows |
 |---|---|
