@@ -6,5 +6,11 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
   resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
-  test: { include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], environment: 'node' }
+  test: {
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    environment: 'node',
+    // cold imports (lightweight-charts, chokidar) can be slow when files run in parallel on a busy machine
+    testTimeout: 20_000,
+    hookTimeout: 20_000
+  }
 })

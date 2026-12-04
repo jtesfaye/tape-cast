@@ -114,7 +114,7 @@ def run_indicator(script: str | Path, source: str, timeframe: str = "1m", *,
     meta: dict[str, Any] = {
         "script_name": Path(script).name, "execution_ms": 0, "error": None,
         "load_ms": load_ms, "total_ms": 0, "bar_count": int(len(df)),
-        "timeframe": timeframe, "params": {},
+        "timeframe": timeframe, "params": {}, "params_schema": [],
     }
     overlays = empty_overlays()
     if not Path(script).is_file():
@@ -122,6 +122,7 @@ def run_indicator(script: str | Path, source: str, timeframe: str = "1m", *,
     try:
         with loaded_script(script) as mod:
             specs = parse_params(getattr(mod, "PARAMS", None))
+            meta["params_schema"] = [s.to_dict() for s in specs]  # same shape as `describe`
             params = effective_params(specs, overrides)
             meta["params"] = params
             compute = getattr(mod, "compute", None)

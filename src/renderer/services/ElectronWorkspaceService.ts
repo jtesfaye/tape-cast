@@ -1,5 +1,5 @@
 import type { WorkshopBridge } from '@shared/ipc'
-import type { OHLCV, Result } from '@shared/types'
+import type { OHLCV, Result, Unsubscribe } from '@shared/types'
 import { WorkspaceError, type WorkspaceService } from './WorkspaceService'
 
 declare global {
@@ -41,12 +41,43 @@ export class ElectronWorkspaceService implements WorkspaceService {
   reportSmoke: WorkspaceService['reportSmoke'] = async (line, final) =>
     this.bridge.smokeReport({ line, final })
 
-  watchScript: WorkspaceService['watchScript'] = () => {
-    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 2)')
+  // ---- indicator scripts ----
+  runIndicator: WorkspaceService['runIndicator'] = async (scriptPath, dataPath, params, window) =>
+    unwrap(await this.bridge.runIndicator({ scriptPath, source: dataPath, params, ...window }))
+  describeScript: WorkspaceService['describeScript'] = async (scriptPath) =>
+    unwrap(await this.bridge.describeScript(scriptPath))
+  pickScript: WorkspaceService['pickScript'] = async () => this.bridge.pickScript()
+  readScriptText: WorkspaceService['readScriptText'] = async (scriptPath) =>
+    unwrap(await this.bridge.readScriptText(scriptPath))
+
+  watchScript: WorkspaceService['watchScript'] = (scriptPath, onChange) => {
+    const bridge = this.bridge
+    let watchId: string | null = null
+    let cancelled = false
+    // listen before the watch is registered so no event can be missed
+    const off = bridge.onScriptChanged((m) => {
+      if (m.watchId === watchId && !cancelled) {
+        const { watchId: _id, ...event } = m
+        onChange(event)
+      }
+    })
+    bridge
+      .watchScript(scriptPath)
+      .then((r) => {
+        if (!r.ok) return console.error('watchScript failed:', r.error.message)
+        if (cancelled) void bridge.unwatchScript(r.data.watchId)
+        else watchId = r.data.watchId
+      })
+      .catch((e) => console.error('watchScript failed:', e))
+    const unsubscribe: Unsubscribe = () => {
+      if (cancelled) return
+      cancelled = true
+      off()
+      if (watchId) void bridge.unwatchScript(watchId)
+    }
+    return unsubscribe
   }
-  runIndicator: WorkspaceService['runIndicator'] = () => {
-    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 2)')
-  }
+
   runBacktest: WorkspaceService['runBacktest'] = () => {
     throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 3)')
   }

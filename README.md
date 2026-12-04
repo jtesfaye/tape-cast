@@ -90,15 +90,49 @@ Details live in `python/README.md`; the essentials:
 - **Settings** (theme, last dataset, timeframe, range preset, drawer state) are stored by the main process in
   `<userData>/settings.json`, not localStorage.
 
-## Phase 2 / 3 extension points
-- **Indicator runner** — `python/workshop/indicators/runner.py` (stub). Planned contract: import the user's script
-  from disk, read its module-level `PARAMS` dict (defaults, merged with UI overrides), call
-  `compute(df, params) -> overlays` where `df` is the normalized frame (`time, open, high, low, close, volume`), and write
-  `indicator_output.json` per SPEC §4.1: `meta {script_name, execution_ms, error}` and
-  `overlays {lines, zones, horizontal_levels, markers}`. Tracebacks go into `meta.error`. Types are already in
-  `src/shared/types.ts` (`IndicatorOutputPayload`). On the TypeScript side implement `WorkspaceService.runIndicator` /
-  `watchScript` (chokidar in main, new IPC channels in `src/shared/ipc.ts`), add `python -m workshop.cli run-indicator`,
-  then the `ZoneBoxPrimitive`/`RayLevelPrimitive` chart primitives. Never call `fitContent()` on reload (spec §5).
+## Indicator scripts (Phase 2)
+Implemented so far: the Python runner (`python -m workshop.cli indicator run|describe`, see `indicators/README.md`),
+example scripts in `indicators/`, and the app wiring below. **Not yet:** drawing the overlays on the chart and the
+parameter/script UI in the drawer (next steps).
+
+**Flow.** `useScriptStore` (renderer) → `WorkspaceService.watchScript / runIndicator / describeScript / pickScript /
+readScriptText` → preload → main (`ScriptWatcher` + `PythonBridge`) → `.venv/bin/python -m workshop.cli indicator …`.
+The default script is `<repo>/indicators/ema.py`; the active script, Auto-Reload and per-script parameter overrides
+are stored in `<userData>/settings.json` (`activeScriptPath`, `autoReload`, `scriptParams`).
+
+**Watcher** (chokidar 4, main process). One script at a time (a new watch replaces the old one; closed on quit). The
+script's *directory* is watched (depth 0, everything except the target ignored) so atomic saves (temp file + rename,
+as VS Code / Cursor / Claude Code do) are caught as `add` and `change`; events are debounced 50 ms and an event for an
+unchanged mtime is dropped. Measured save → detected: ~52 ms (10/10 saves, in-place and atomic). The event carries
+`mtimeMs` (= when the editor saved), `detectLatencyMs` (measured in main) and a monotonic `detectedAt`.
+
+**Runs** use exactly the bars on the chart: the request pins `timeframe`, `start = first loaded bar`,
+`end = last loaded bar`, `maxBars`. Triggers: file change (only if Auto-Reload), Run Indicator button, Cmd/Ctrl+R,
+parameter change (debounced 200 ms), new bars (dataset / timeframe / range change), script switch. Only one run is in
+flight; triggers that arrive meanwhile are coalesced into **one** more run using the latest state, and a result for
+bars/script that changed during the run is discarded. In main a new indicator run also kills the previous Python
+process (separate slot: it never aborts data loads). Script errors come back as `meta.error` (traceback) and keep the
+last good output; runner failures reject.
+
+**Status pill** (top bar): script filename (click to pick another `.py`) + dot + `Idle` | `Running...` |
+`Synced 42ms` | `Syntax Error` | `Runtime Error` (Syntax Error when the traceback's last line is
+SyntaxError/IndentationError/TabError). The text is shown at ≥ 1280 px; below that only the dot (tooltip has the rest).
+**`Synced N ms` is the round trip**: from the file's mtime (for saves; for other triggers from the click/param
+change) until the output was applied in the store — it includes the 50 ms debounce, Python start-up (~0.4 s for
+pandas) and data load. The runner's own `meta.total_ms` (excludes process start) and the save → detect latency are kept
+in `useScriptStore().timings`.
+
+**Shortcuts.** Cmd/Ctrl+R = Run Indicator (renderer keydown, `preventDefault`). The app menu has no Reload accelerator
+(dev only: Cmd/Ctrl+Shift+R and DevTools; none in production). Run Backtest remains a disabled Phase 3 placeholder.
+
+**Deviations from the spec's `WorkspaceService`:** `runIndicator(scriptPath, dataPath, params, window)` takes a 4th
+`window` argument (timeframe/start/end/maxBars) so the script runs on the chart's bars; `watchScript`'s callback
+receives the change event; `loadMarketData` returns `{meta, bars}`. `IndicatorOutputPayload.meta` has the three spec
+fields plus optional runner extras (`load_ms`, `total_ms`, `bar_count`, `timeframe`, `params`, `params_schema`);
+`lineStyle` on lines is an optional extension.
+
+## Phase 2.3 / 3 extension points
+- **Chart overlays** — implement `ZoneBoxPrimitive` / `RayLevelPrimitive` and the line/marker mappers against
+  `useScriptStore().lastOutput`; never call `fitContent()` on reload (spec §5).
 - **Backtest** — `python/workshop/backtest/` (stub, Backtesting.py) producing `backtest_output.json` per SPEC §4.2
   (`BacktestResultPayload`); wire `WorkspaceService.runBacktest`, the Backtest Results drawer tab and trade overlays.
-- The top bar's script pill, Auto-Reload, Run Indicator and Run Backtest controls are disabled placeholders.

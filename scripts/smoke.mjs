@@ -18,7 +18,16 @@ const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
 
 const PASSES = [
-  { name: 'main', expect: [/^SMOKE_OK .* tf=5m$/m, /^SMOKE_OK .* tf=1h$/m, /^SMOKE_LAYOUT_OK /m] },
+  {
+    name: 'main',
+    expect: [
+      /^SMOKE_OK .* tf=5m$/m,
+      /^SMOKE_OK .* tf=1h$/m,
+      /^SMOKE_INDICATOR_OK tf=5m script=ema\.py status="Synced \d+ms" lines=1 /m,
+      /^SMOKE_INDICATOR_OK tf=1h script=ema\.py status="Synced \d+ms" lines=1 /m,
+      /^SMOKE_LAYOUT_OK /m
+    ]
+  },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
   { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] }
 ]

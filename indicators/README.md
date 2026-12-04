@@ -49,7 +49,9 @@ Colors: `#rrggbb[aa]`, `rgb()/rgba()`, `hsl()` or a CSS color name.
 
 ### Output file
 
-`indicator_output.json`: `{"meta": {script_name, execution_ms, error, load_ms, total_ms, bar_count, timeframe, params},
+`params_schema` is the same list `describe` returns (empty if the script could not be imported), so the app learns a script's parameters from any run.
+
+`indicator_output.json`: `{"meta": {script_name, execution_ms, error, load_ms, total_ms, bar_count, timeframe, params, params_schema},
 "overlays": {lines, zones, horizontal_levels, markers}}`. On any script problem (syntax error, exception, bad
 return value, bad params) `meta.error` holds the full traceback (your file and line are in it), the overlays are empty
 and the process still exits 0. Only runner failures (bad CLI args, missing script/dataset) exit non-zero.

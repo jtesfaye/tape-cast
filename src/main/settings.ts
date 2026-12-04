@@ -9,9 +9,25 @@ function file(): string {
   return join(app.getPath('userData'), 'settings.json')
 }
 
+function sanitizeScriptParams(raw: unknown): AppSettings['scriptParams'] {
+  const out: AppSettings['scriptParams'] = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [path, params] of Object.entries(raw as Record<string, unknown>)) {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) continue
+    const clean: Record<string, number | string | boolean> = {}
+    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
+      if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') clean[k] = v
+    }
+    out[path] = clean
+  }
+  return out
+}
+
 /** Merge stored values over defaults, discarding anything invalid. */
-function sanitize(raw: Partial<AppSettings>): AppSettings {
-  const s: AppSettings = { ...DEFAULT_SETTINGS }
+export function sanitize(raw: Partial<AppSettings>, defaultScriptPath: string | null = null): AppSettings {
+  const s: AppSettings = { ...DEFAULT_SETTINGS, activeScriptPath: defaultScriptPath }
+  if (typeof raw.activeScriptPath === 'string' && raw.activeScriptPath) s.activeScriptPath = raw.activeScriptPath
+  s.scriptParams = sanitizeScriptParams(raw.scriptParams)
   if (raw.theme === 'dark' || raw.theme === 'light') s.theme = raw.theme
   if (typeof raw.datasetPath === 'string' && raw.datasetPath) s.datasetPath = raw.datasetPath
   if (raw.timeframe && TIMEFRAMES.includes(raw.timeframe) && raw.timeframe !== '15s') s.timeframe = raw.timeframe
@@ -25,7 +41,10 @@ function sanitize(raw: Partial<AppSettings>): AppSettings {
 export class SettingsStore {
   private cache: AppSettings | null = null
 
-  constructor(private persist: boolean = true) {}
+  constructor(
+    private persist: boolean = true,
+    private defaultScriptPath: string | null = null
+  ) {}
 
   get(): AppSettings {
     if (this.cache) return this.cache
@@ -35,12 +54,12 @@ export class SettingsStore {
     } catch {
       // corrupt file -> defaults
     }
-    this.cache = sanitize(raw)
+    this.cache = sanitize(raw, this.defaultScriptPath)
     return this.cache
   }
 
   set(patch: Partial<AppSettings>): AppSettings {
-    this.cache = sanitize({ ...this.get(), ...patch })
+    this.cache = sanitize({ ...this.get(), ...patch }, this.defaultScriptPath)
     if (this.persist) {
       try {
         writeFileSync(file(), JSON.stringify(this.cache, null, 2))

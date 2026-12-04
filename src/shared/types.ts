@@ -30,6 +30,8 @@ export interface LineOverlay {
   lineWidth: number
   pane: string
   data: TimeValue[]
+  /** optional extension (not in spec 4.1); only present when the script sets it */
+  lineStyle?: 'solid' | 'dashed' | 'dotted'
 }
 
 export interface ZoneOverlay {
@@ -62,12 +64,25 @@ export interface MarkerOverlay {
   text: string
 }
 
+/** `meta` of indicator_output.json: the three spec 4.1 fields plus runner extras. */
+export interface IndicatorMeta {
+  script_name: string
+  execution_ms: number
+  /** full traceback when the script failed, else null */
+  error: string | null
+  // runner extras (always written by workshop.cli, optional for hand-written payloads)
+  load_ms?: number
+  total_ms?: number
+  bar_count?: number
+  timeframe?: Timeframe
+  /** effective parameter values used for this run */
+  params?: ParamMap
+  /** the script's PARAMS schema (empty when the script could not be imported) */
+  params_schema?: ParamSpecInfo[]
+}
+
 export interface IndicatorOutputPayload {
-  meta: {
-    script_name: string
-    execution_ms: number
-    error: string | null
-  }
+  meta: IndicatorMeta
   overlays: {
     lines: LineOverlay[]
     zones: ZoneOverlay[]
@@ -108,6 +123,55 @@ export interface BacktestResultPayload {
 export type ParamValue = number | string | boolean
 export type ParamMap = Record<string, ParamValue>
 
+/** One entry of a script's PARAMS as reported by `indicator describe`. */
+export interface ParamSpecInfo {
+  name: string
+  default: ParamValue
+  type: 'int' | 'float' | 'bool' | 'str' | 'choice'
+  min: number | null
+  max: number | null
+  step: number | null
+  choices: (string | number)[] | null
+  label: string
+}
+
+export interface ScriptDescription {
+  script_name: string
+  params: ParamSpecInfo[]
+  /** traceback if the script could not be imported / PARAMS is invalid */
+  error: string | null
+}
+
+/** Which bars the indicator must run on: the same ones the chart shows. */
+export interface IndicatorWindow {
+  timeframe: Timeframe
+  /** epoch seconds, inclusive (the loaded chart data's first bar) */
+  start?: number
+  /** epoch seconds, inclusive (the loaded chart data's last bar) */
+  end?: number
+  maxBars?: number
+}
+
+export interface RunIndicatorRequest extends IndicatorWindow {
+  scriptPath: string
+  /** dataset (file or Databento dir) */
+  source: string
+  params: ParamMap
+}
+
+/** Emitted by main when the watched script file changes on disk. */
+export interface ScriptChangeEvent {
+  scriptPath: string
+  /** per-watcher counter */
+  seq: number
+  /** main-process monotonic clock (performance.now) at detection */
+  detectedAt: number
+  /** file modification time (ms since epoch) = when the editor saved */
+  mtimeMs: number
+  /** Date.now() at detection minus mtimeMs: save -> detected, measured in main */
+  detectLatencyMs: number
+}
+
 export type ThemeName = 'dark' | 'light'
 /** 'auto' = the loader's default window for the timeframe. */
 export type RangePreset = 'auto' | '30d' | '90d' | '1y' | 'all'
@@ -126,6 +190,10 @@ export interface AppSettings {
   drawerOpen: boolean
   /** Python interpreter; null = <repo>/.venv/bin/python */
   pythonPath: string | null
+  /** active indicator script (default: <repo>/indicators/ema.py, filled in by main) */
+  activeScriptPath: string | null
+  /** parameter overrides, per script path */
+  scriptParams: Record<string, ParamMap>
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -135,7 +203,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   rangePreset: 'auto',
   autoReload: true,
   drawerOpen: true,
-  pythonPath: null
+  pythonPath: null,
+  activeScriptPath: null,
+  scriptParams: {}
 }
 
 /** Mirrors `python -m workshop.cli info` output. */
@@ -194,6 +264,7 @@ export type WorkshopErrorCode =
   | 'ABORTED'
   | 'BAD_OUTPUT'
   | 'NOT_IMPLEMENTED'
+  | 'SCRIPT_NOT_FOUND'
   | 'UNKNOWN'
 
 export interface WorkshopErrorInfo {

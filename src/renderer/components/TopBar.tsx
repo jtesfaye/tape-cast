@@ -6,7 +6,9 @@ import {
   type RangePreset
 } from '@shared/types'
 import { useAppStore } from '../store/useAppStore'
+import { useScriptStore } from '../store/useScriptStore'
 import { datasetLabel } from '../lib/format'
+import { statusDotClass, statusText } from '../lib/scriptStatus'
 
 const btn =
   'shrink-0 rounded px-1.5 py-1 text-xs whitespace-nowrap border border-transparent transition-colors'
@@ -77,6 +79,30 @@ function DatasetMenu() {
   )
 }
 
+/** Active script (click to pick another) + status dot and text. */
+function ScriptPill() {
+  const path = useScriptStore((s) => s.activeScriptPath)
+  const status = useScriptStore((s) => s.scriptStatus)
+  const pickScript = useScriptStore((s) => s.pickScript)
+  const name = path ? (path.split(/[\\/]/).pop() ?? path) : 'No script'
+  const text = statusText(status)
+  const tip =
+    status.kind === 'error'
+      ? `${text} - see details in the drawer / console\n${status.traceback.split('\n').slice(-3).join('\n')}`
+      : `${path ?? 'No script'} · ${text}. Click to choose a script`
+  return (
+    <button
+      onClick={() => void pickScript()}
+      title={tip}
+      className="flex min-w-0 max-w-[230px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-xs hover:bg-hover"
+    >
+      <span className={`max-w-[110px] truncate xl:max-w-[150px] ${path ? 'text-fg' : 'text-muted'}`}>{name}</span>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(status)}`} />
+      <span className={`hidden xl:inline ${status.kind === 'error' ? 'text-red-400' : 'text-muted'}`}>{text}</span>
+    </button>
+  )
+}
+
 export function TopBar() {
   const timeframe = useAppStore((s) => s.timeframe)
   const rangePreset = useAppStore((s) => s.rangePreset)
@@ -86,6 +112,10 @@ export function TopBar() {
   const toggleTheme = useAppStore((s) => s.toggleTheme)
   const toggleDrawer = useAppStore((s) => s.toggleDrawer)
   const drawerOpen = useAppStore((s) => s.drawerOpen)
+  const hasScript = useScriptStore((s) => s.activeScriptPath !== null)
+  const autoReload = useScriptStore((s) => s.autoReload)
+  const setAutoReload = useScriptStore((s) => s.setAutoReload)
+  const runNow = useScriptStore((s) => s.runNow)
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2">
@@ -126,23 +156,24 @@ export function TopBar() {
 
       <div className="min-w-0 flex-1" />
 
-      {/* Placeholders for later phases. Long labels only appear at >= 1280px (xl). */}
-      <div
-        className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-xs text-muted"
-        title="No script · Idle (indicator scripts arrive in Phase 2)"
-      >
-        <span>No script</span>
-        <span className="h-2 w-2 rounded-full bg-muted/60" />
-        <span className="hidden xl:inline">Idle</span>
-      </div>
+      {/* Long labels only appear at >= 1280px (xl). */}
+      <ScriptPill />
       <label
-        className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted/60"
-        title="Auto-Reload on Save (Phase 2)"
+        className="flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-muted"
+        title="Auto-Reload on Save: re-run the indicator whenever the script file changes"
       >
-        <input type="checkbox" checked readOnly disabled />
-        Auto<span className="hidden xl:inline">-Reload</span>
+        <input type="checkbox" checked={autoReload} onChange={(e) => setAutoReload(e.target.checked)} />
+        {/* one text node: a flex gap between "Auto" and "-Reload" would render "Auto -Reload" */}
+        <span>
+          Auto<span className="hidden xl:inline">-Reload</span>
+        </span>
       </label>
-      <button disabled className={`${btn} border-border ${disabled}`} title="Run Indicator (Phase 2)">
+      <button
+        disabled={!hasScript}
+        onClick={() => runNow()}
+        className={`${btn} border-border ${hasScript ? idle : disabled}`}
+        title={hasScript ? 'Run Indicator (Cmd/Ctrl+R)' : 'Pick an indicator script first'}
+      >
         <span className="hidden xl:inline">Run </span>Indicator
       </button>
       <button disabled className={`${btn} border-border ${disabled}`} title="Run Backtest (Phase 3)">

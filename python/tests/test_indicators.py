@@ -196,6 +196,8 @@ def test_params_overrides_and_errors_via_cli(tmp_path, csv_source):
         """)
     p = run(tmp_path, s, csv_source)
     assert p["meta"]["params"] == {"n": 5, "label": "x"} and p["overlays"]["markers"][0]["text"] == "x5"
+    # the schema travels with every run (so the app needs no separate describe call)
+    assert [(q["name"], q["type"]) for q in p["meta"]["params_schema"]] == [("n", "int"), ("label", "str")]
     p = run(tmp_path, s, csv_source, extra=["--params-json", '{"n": "7", "label": "q"}'])
     assert p["meta"]["params"] == {"n": 7, "label": "q"} and p["overlays"]["markers"][0]["text"] == "q7"
     pf = tmp_path / "p.json"
@@ -204,6 +206,7 @@ def test_params_overrides_and_errors_via_cli(tmp_path, csv_source):
     for bad in ('{"zzz": 1}', '{"n": 99}', '{"n": 1.5}'):
         p = run(tmp_path, s, csv_source, extra=["--params-json", bad])
         assert p["meta"]["error"] and "ParamError" in p["meta"]["error"]
+        assert len(p["meta"]["params_schema"]) == 2  # schema still reported so the UI can heal bad overrides
         assert p["overlays"]["markers"] == []
     assert "unknown parameter" in run(tmp_path, s, csv_source, extra=["--params-json", '{"zzz": 1}'])["meta"]["error"]
 

@@ -1,10 +1,21 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { IPC, type SmokeEvent } from '../shared/ipc'
-import type { AppSettings, LoadOptions, PickKind, SmokePass, Timeframe } from '../shared/types'
+import type {
+  AppSettings,
+  LoadOptions,
+  PickKind,
+  Result,
+  RunIndicatorRequest,
+  SmokePass,
+  Timeframe
+} from '../shared/types'
 import { PythonBridge } from './pythonBridge'
+import { ScriptWatcher } from './scriptWatcher'
 import { SettingsStore } from './settings'
+
+const MAX_SCRIPT_BYTES = 2_000_000
 
 const SMOKE = process.env.WORKSHOP_SMOKE === '1'
 const SMOKE_PASS: SmokePass | null = SMOKE
@@ -20,9 +31,11 @@ if (SMOKE) {
 }
 
 let mainWindow: BrowserWindow | null = null
-const settings = new SettingsStore(true)
-
 const repoRoot = app.getAppPath() // `electron .` -> repo root
+const settings = new SettingsStore(true, join(repoRoot, 'indicators', 'ema.py'))
+const IS_DEV = Boolean(process.env.VITE_DEV_SERVER_URL)
+
+const watcher = new ScriptWatcher((m) => mainWindow?.webContents.send(IPC.scriptChanged, m))
 const python = new PythonBridge({
   repoRoot,
   tempDir: join(app.getPath('temp'), 'backtest-workshop'),
@@ -38,6 +51,41 @@ function registerIpc(): void {
     python.loadMarketData(source, tf, opts ?? {})
   )
   ipcMain.handle(IPC.getDatasetInfo, (_e, source: string) => python.getDatasetInfo(source))
+
+  // ---- indicator scripts ----
+  ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => python.runIndicator(req))
+  ipcMain.handle(IPC.describeScript, (_e, path: string) => python.describeScript(path))
+  ipcMain.handle(IPC.watchScript, async (_e, path: string): Promise<Result<{ watchId: string }>> => {
+    try {
+      return { ok: true, data: { watchId: await watcher.watch(path) } }
+    } catch (e) {
+      return { ok: false, error: { code: 'UNKNOWN', message: `Could not watch script: ${(e as Error).message}` } }
+    }
+  })
+  ipcMain.handle(IPC.unwatchScript, (_e, watchId: string) => watcher.unwatch(watchId))
+  ipcMain.handle(IPC.pickScript, async () => {
+    const opts = {
+      defaultPath: join(repoRoot, 'indicators'),
+      properties: ['openFile' as const],
+      filters: [{ name: 'Python indicator', extensions: ['py'] }]
+    }
+    const r = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  ipcMain.handle(IPC.readScriptText, async (_e, path: string): Promise<Result<string>> => {
+    try {
+      if (extname(path).toLowerCase() !== '.py') {
+        return { ok: false, error: { code: 'UNKNOWN', message: 'Only .py scripts can be read' } }
+      }
+      if ((await stat(path)).size > MAX_SCRIPT_BYTES) {
+        return { ok: false, error: { code: 'UNKNOWN', message: 'Script is too large to display' } }
+      }
+      return { ok: true, data: await readFile(path, 'utf8') }
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'SCRIPT_NOT_FOUND' : 'UNKNOWN'
+      return { ok: false, error: { code, message: (e as Error).message } }
+    }
+  })
   ipcMain.handle(IPC.pickDataset, async (_e, kind: PickKind) => {
     const opts =
       kind === 'file'
@@ -60,6 +108,9 @@ function registerIpc(): void {
       const suffix = SMOKE_PASS === 'main' ? '' : `-${SMOKE_PASS}`
       const png = join(app.getPath('temp'), `backtest-workshop-smoke${suffix}.png`)
       await mkdir(app.getPath('temp'), { recursive: true })
+      // an unfocused window can hand back a stale compositor frame: force a repaint first
+      mainWindow!.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 500))
       const img = await mainWindow!.webContents.capturePage()
       await writeFile(png, img.toPNG())
       console.log(`SMOKE_SCREENSHOT ${png}`)
@@ -68,6 +119,7 @@ function registerIpc(): void {
       code = 1
     }
     python.dispose()
+    await watcher.stop()
     app.exit(code)
   })
 }
@@ -94,7 +146,32 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+/**
+ * Application menu without Electron's default Cmd/Ctrl+R "Reload": that shortcut is
+ * "Run Indicator" in this app. Reload / DevTools exist only in dev (Cmd/Ctrl+Shift+R).
+ */
+function buildMenu(): Menu {
+  const isMac = process.platform === 'darwin'
+  const view: MenuItemConstructorOptions[] = [{ role: 'togglefullscreen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }]
+  if (IS_DEV) {
+    view.unshift(
+      { role: 'forceReload', accelerator: 'CmdOrCtrl+Shift+R' },
+      { role: 'toggleDevTools' },
+      { type: 'separator' }
+    )
+  }
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { label: 'View', submenu: view },
+    { role: 'windowMenu' }
+  ]
+  return Menu.buildFromTemplate(template)
+}
+
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(buildMenu())
   registerIpc()
   createWindow()
   app.on('activate', () => {
@@ -102,7 +179,10 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => python.dispose())
+app.on('before-quit', () => {
+  python.dispose()
+  void watcher.stop()
+})
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || SMOKE) app.quit()
 })

@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { useAppStore, type DrawerTab } from './store/useAppStore'
+import { useScriptStore } from './store/useScriptStore'
+import { handleGlobalShortcut } from './lib/shortcuts'
 import { workspace } from './services'
 import { runSmoke } from './smoke'
 import { TopBar } from './components/TopBar'
@@ -52,11 +54,25 @@ export function App() {
       const flags = await workspace.getRuntimeFlags()
       if (cancelled) return
       if (flags.smoke && flags.smokePass) void runSmoke(flags.smokePass)
-      else void useAppStore.getState().init()
+      else {
+        // concurrently: data load + script watch/describe; the script store runs the
+        // indicator as soon as bars are available (it subscribes to data loads)
+        void useAppStore.getState().init()
+        void useScriptStore.getState().init()
+      }
     })()
     return () => {
       cancelled = true
     }
+  }, [])
+
+  // Cmd/Ctrl+R = Run Indicator (the app menu has no Reload accelerator; preventDefault is belt and braces)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      handleGlobalShortcut(e, { runIndicator: () => useScriptStore.getState().runNow('button') })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   return (

@@ -1,6 +1,8 @@
 import { DEFAULT_DATASET_PATH, type SmokePass, type Timeframe } from '@shared/types'
 import { workspace } from './services'
 import { useAppStore } from './store/useAppStore'
+import { useScriptStore } from './store/useScriptStore'
+import { statusText } from './lib/scriptStatus'
 
 const iso = (t: number): string => new Date(t * 1000).toISOString()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -15,6 +17,20 @@ async function waitRendered(tf: Timeframe, timeoutMs: number) {
     const r = s.rendered
     if (r && r.timeframe === tf && r.count > 0 && !s.loading) return r
     if (Date.now() - t0 > timeoutMs) throw new SmokeFail(`timeout waiting for ${tf} bars`)
+    await sleep(100)
+  }
+}
+
+/** Wait until the indicator output on screen belongs to `tf` and the run is finished. */
+async function waitIndicator(tf: Timeframe, timeoutMs: number) {
+  const t0 = Date.now()
+  for (;;) {
+    const s = useScriptStore.getState()
+    if (s.scriptStatus.kind === 'error') {
+      throw new SmokeFail(`indicator error: ${s.scriptStatus.traceback.trim().split('\n').slice(-3).join(' | ')}`)
+    }
+    if (s.scriptStatus.kind === 'synced' && s.lastOutput?.meta.timeframe === tf) return s
+    if (Date.now() - t0 > timeoutMs) throw new SmokeFail(`timeout waiting for the ${tf} indicator run`)
     await sleep(100)
   }
 }
@@ -50,6 +66,20 @@ async function passMain(): Promise<void> {
     void st().setTimeframe(tf)
     const r = await waitRendered(tf, 80_000)
     await workspace.reportSmoke(`SMOKE_OK bars=${r.count} first=${iso(r.first)} last=${iso(r.last)} tf=${tf}`)
+    // Indicator wiring: the default script (indicators/ema.py) must run on exactly these bars, and
+    // re-run by itself when the timeframe (= new bars) changes.
+    if (tf === '5m') await useScriptStore.getState().init()
+    const s = await waitIndicator(tf, 60_000)
+    const out = s.lastOutput!
+    const pts = out.overlays.lines.reduce((n, l) => n + l.data.length, 0)
+    const times = out.overlays.lines.flatMap((l) => l.data.map((p) => p.time))
+    if (times.length && (Math.min(...times) < r.first || Math.max(...times) > r.last)) {
+      throw new SmokeFail('indicator output lies outside the chart bars')
+    }
+    await workspace.reportSmoke(
+      `SMOKE_INDICATOR_OK tf=${tf} script=${out.meta.script_name} status="${statusText(s.scriptStatus)}" ` +
+        `lines=${out.overlays.lines.length} points=${pts} bars=${out.meta.bar_count}`
+    )
   }
   await sleep(300) // let layout settle
   const problem = layoutProblem()

@@ -2,12 +2,16 @@ import type {
   AppSettings,
   CompactBar,
   DatasetInfo,
+  IndicatorOutputPayload,
   LoadMeta,
   LoadOptions,
   LoadProgress,
   PickKind,
   Result,
+  RunIndicatorRequest,
   RuntimeFlags,
+  ScriptChangeEvent,
+  ScriptDescription,
   Timeframe
 } from './types'
 
@@ -20,8 +24,15 @@ export const IPC = {
   pickDataset: 'workspace:pickDataset',
   getRuntime: 'workspace:getRuntime',
   smokeReport: 'workspace:smokeReport',
-  /** main -> renderer event */
-  loadProgress: 'workspace:loadProgress'
+  watchScript: 'workspace:watchScript',
+  unwatchScript: 'workspace:unwatchScript',
+  runIndicator: 'workspace:runIndicator',
+  describeScript: 'workspace:describeScript',
+  pickScript: 'workspace:pickScript',
+  readScriptText: 'workspace:readScriptText',
+  /** main -> renderer events */
+  loadProgress: 'workspace:loadProgress',
+  scriptChanged: 'workspace:scriptChanged'
 } as const
 
 export interface RawMarketData {
@@ -35,6 +46,11 @@ export interface SmokeEvent {
   final?: { ok: boolean }
 }
 
+/** Payload of the `scriptChanged` event. */
+export interface ScriptChangeMessage extends ScriptChangeEvent {
+  watchId: string
+}
+
 /** The minimal API exposed on window.workshopBridge by the preload script. */
 export interface WorkshopBridge {
   loadMarketData(source: string, timeframe: Timeframe, options: LoadOptions): Promise<Result<RawMarketData>>
@@ -45,4 +61,12 @@ export interface WorkshopBridge {
   getRuntime(): Promise<RuntimeFlags>
   smokeReport(event: SmokeEvent): Promise<void>
   onLoadProgress(cb: (p: LoadProgress) => void): () => void
+  /** Watches one script at a time; starting a new watch replaces the previous. */
+  watchScript(scriptPath: string): Promise<Result<{ watchId: string }>>
+  unwatchScript(watchId: string): Promise<void>
+  onScriptChanged(cb: (m: ScriptChangeMessage) => void): () => void
+  runIndicator(req: RunIndicatorRequest): Promise<Result<IndicatorOutputPayload>>
+  describeScript(scriptPath: string): Promise<Result<ScriptDescription>>
+  pickScript(): Promise<string | null>
+  readScriptText(scriptPath: string): Promise<Result<string>>
 }

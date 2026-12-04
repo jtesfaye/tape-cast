@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type WorkshopBridge } from '../shared/ipc'
+import { IPC, type ScriptChangeMessage, type WorkshopBridge } from '../shared/ipc'
 import type { LoadProgress } from '../shared/types'
 
 const bridge: WorkshopBridge = {
@@ -15,7 +15,18 @@ const bridge: WorkshopBridge = {
     const listener = (_e: unknown, p: LoadProgress): void => cb(p)
     ipcRenderer.on(IPC.loadProgress, listener)
     return () => ipcRenderer.removeListener(IPC.loadProgress, listener)
-  }
+  },
+  watchScript: (scriptPath) => ipcRenderer.invoke(IPC.watchScript, scriptPath),
+  unwatchScript: (watchId) => ipcRenderer.invoke(IPC.unwatchScript, watchId),
+  onScriptChanged: (cb) => {
+    const listener = (_e: unknown, m: ScriptChangeMessage): void => cb(m)
+    ipcRenderer.on(IPC.scriptChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.scriptChanged, listener)
+  },
+  runIndicator: (req) => ipcRenderer.invoke(IPC.runIndicator, req),
+  describeScript: (scriptPath) => ipcRenderer.invoke(IPC.describeScript, scriptPath),
+  pickScript: () => ipcRenderer.invoke(IPC.pickScript),
+  readScriptText: (scriptPath) => ipcRenderer.invoke(IPC.readScriptText, scriptPath)
 }
 
 contextBridge.exposeInMainWorld('workshopBridge', bridge)

@@ -3,12 +3,15 @@ import type {
   BacktestResultPayload,
   DatasetInfo,
   IndicatorOutputPayload,
+  IndicatorWindow,
   LoadOptions,
   LoadProgress,
   MarketData,
   ParamMap,
   PickKind,
   RuntimeFlags,
+  ScriptChangeEvent,
+  ScriptDescription,
   Timeframe,
   Unsubscribe,
   WorkshopErrorCode
@@ -34,8 +37,28 @@ export class WorkspaceError extends Error {
 export interface WorkspaceService {
   /** Deviation from the original spec signature: also returns load metadata. */
   loadMarketData(source: string, timeframe: Timeframe, options?: LoadOptions): Promise<MarketData>
-  watchScript(scriptPath: string, onChange: () => void): Unsubscribe
-  runIndicator(scriptPath: string, dataPath: string, params: ParamMap): Promise<IndicatorOutputPayload>
+  /**
+   * Watch one script file (main process, chokidar). Only one script is watched at a
+   * time: a new call replaces the previous watch. Returns an unsubscribe function.
+   */
+  watchScript(scriptPath: string, onChange: (e: ScriptChangeEvent) => void): Unsubscribe
+  /**
+   * Run an indicator on the dataset with the given params. Deviation from the original
+   * spec signature: `window` pins timeframe/start/end/maxBars so the script sees exactly
+   * the bars the chart shows. Script errors resolve with `meta.error` set (they do not
+   * reject); only runner/IPC failures throw.
+   */
+  runIndicator(
+    scriptPath: string,
+    dataPath: string,
+    params: ParamMap,
+    window: IndicatorWindow
+  ): Promise<IndicatorOutputPayload>
+  /** Parse the script's PARAMS without running it on data. */
+  describeScript(scriptPath: string): Promise<ScriptDescription>
+  /** Native .py file dialog; null if cancelled. */
+  pickScript(): Promise<string | null>
+  readScriptText(scriptPath: string): Promise<string>
   runBacktest(configPath: string): Promise<BacktestResultPayload>
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>

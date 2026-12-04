@@ -28,6 +28,13 @@ function makeBridge(over: Partial<WorkshopBridge> = {}): WorkshopBridge {
     getRuntime: vi.fn(),
     smokeReport: vi.fn(),
     onLoadProgress: vi.fn(),
+    watchScript: vi.fn(),
+    unwatchScript: vi.fn(),
+    onScriptChanged: vi.fn(),
+    runIndicator: vi.fn(),
+    describeScript: vi.fn(),
+    pickScript: vi.fn(),
+    readScriptText: vi.fn(),
     ...over
   } as WorkshopBridge
 }
@@ -110,12 +117,113 @@ describe('ElectronWorkspaceService', () => {
     expect(bridge.onLoadProgress).toHaveBeenCalledWith(cb)
   })
 
-  it('stubs throw NOT_IMPLEMENTED', () => {
+  it('runBacktest is still a Phase 3 stub', () => {
     setBridge(makeBridge())
-    const svc = new ElectronWorkspaceService()
-    expect(() => svc.runIndicator('a', 'b', {})).toThrow(/Phase 2/)
-    expect(() => svc.watchScript('a', () => undefined)).toThrow(/Phase 2/)
-    expect(() => svc.runBacktest('c')).toThrow(/Phase 3/)
+    expect(() => new ElectronWorkspaceService().runBacktest('c')).toThrow(/Phase 3/)
+  })
+
+  describe('indicator scripts', () => {
+    const payload = {
+      meta: { script_name: 'ema.py', execution_ms: 3, error: null, total_ms: 40 },
+      overlays: { lines: [], zones: [], horizontal_levels: [], markers: [] }
+    }
+
+    it('runIndicator sends one request object: script, dataset, params and the explicit window', async () => {
+      const runIndicator = vi.fn().mockResolvedValue({ ok: true, data: payload })
+      setBridge(makeBridge({ runIndicator }))
+      const res = await new ElectronWorkspaceService().runIndicator(
+        '/s/ema.py',
+        '/data dir',
+        { length: 50 },
+        { timeframe: '5m', start: 10, end: 20, maxBars: 300000 }
+      )
+      expect(res).toEqual(payload)
+      expect(runIndicator).toHaveBeenCalledWith({
+        scriptPath: '/s/ema.py',
+        source: '/data dir',
+        params: { length: 50 },
+        timeframe: '5m',
+        start: 10,
+        end: 20,
+        maxBars: 300000
+      })
+    })
+
+    it('runIndicator maps runner failures to WorkspaceError; script errors stay in meta.error', async () => {
+      const bridge = makeBridge({
+        runIndicator: vi
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: { code: 'SCRIPT_NOT_FOUND', message: 'gone' } })
+          .mockResolvedValueOnce({ ok: true, data: { ...payload, meta: { ...payload.meta, error: 'Traceback...' } } })
+      })
+      setBridge(bridge)
+      const svc = new ElectronWorkspaceService()
+      const win = { timeframe: '1m' as const }
+      await expect(svc.runIndicator('/x.py', '/d', {}, win)).rejects.toMatchObject({ code: 'SCRIPT_NOT_FOUND' })
+      const ok = await svc.runIndicator('/x.py', '/d', {}, win)
+      expect(ok.meta.error).toBe('Traceback...')
+    })
+
+    it('describeScript / pickScript / readScriptText', async () => {
+      const desc = { script_name: 'ema.py', params: [], error: null }
+      setBridge(
+        makeBridge({
+          describeScript: vi.fn().mockResolvedValue({ ok: true, data: desc }),
+          pickScript: vi.fn().mockResolvedValue('/s/fvg.py'),
+          readScriptText: vi
+            .fn()
+            .mockResolvedValueOnce({ ok: true, data: 'print(1)' })
+            .mockResolvedValueOnce({ ok: false, error: { code: 'SCRIPT_NOT_FOUND', message: 'nope' } })
+        })
+      )
+      const svc = new ElectronWorkspaceService()
+      expect(await svc.describeScript('/s/ema.py')).toEqual(desc)
+      expect(await svc.pickScript()).toBe('/s/fvg.py')
+      expect(await svc.readScriptText('/s/ema.py')).toBe('print(1)')
+      await expect(svc.readScriptText('/s/missing.py')).rejects.toMatchObject({ code: 'SCRIPT_NOT_FOUND' })
+    })
+
+    function watchHarness() {
+      let listener: ((m: unknown) => void) | undefined
+      const off = vi.fn()
+      const watchScript = vi.fn().mockResolvedValue({ ok: true, data: { watchId: 'w1' } })
+      const unwatchScript = vi.fn().mockResolvedValue(undefined)
+      const onScriptChanged = vi.fn((cb: (m: unknown) => void) => {
+        listener = cb
+        return off
+      })
+      setBridge(makeBridge({ watchScript, unwatchScript, onScriptChanged: onScriptChanged as never }))
+      return { watchScript, unwatchScript, off, emit: (m: unknown) => listener?.(m) }
+    }
+    const flush = () => new Promise((r) => setTimeout(r, 0))
+    const evt = { scriptPath: '/s/a.py', seq: 1, detectedAt: 5, mtimeMs: 1000, detectLatencyMs: 60 }
+
+    it('watchScript delivers only events for its watch id (without the id) and unwatches on unsubscribe', async () => {
+      const h = watchHarness()
+      const onChange = vi.fn()
+      const unsub = new ElectronWorkspaceService().watchScript('/s/a.py', onChange)
+      await flush()
+      expect(h.watchScript).toHaveBeenCalledWith('/s/a.py')
+      h.emit({ ...evt, watchId: 'other' })
+      expect(onChange).not.toHaveBeenCalled()
+      h.emit({ ...evt, watchId: 'w1' })
+      expect(onChange).toHaveBeenCalledWith(evt)
+      unsub()
+      expect(h.off).toHaveBeenCalled()
+      expect(h.unwatchScript).toHaveBeenCalledWith('w1')
+      h.emit({ ...evt, watchId: 'w1' })
+      expect(onChange).toHaveBeenCalledTimes(1)
+      unsub() // idempotent
+      expect(h.unwatchScript).toHaveBeenCalledTimes(1)
+    })
+
+    it('unsubscribing before the watch is registered still unwatches it', async () => {
+      const h = watchHarness()
+      const unsub = new ElectronWorkspaceService().watchScript('/s/a.py', vi.fn())
+      unsub()
+      await flush()
+      expect(h.unwatchScript).toHaveBeenCalledWith('w1')
+    })
   })
 
   it('throws a clear error when the bridge is missing', async () => {
