@@ -43,6 +43,20 @@ Needs a time column (`time|timestamp|datetime|date|ts_event|ts`, or a datetime i
 (volume optional). Epoch s/ms/µs/ns and ISO strings are auto-detected; naive times are UTC. Not cached (loaded in
 memory per call); assumed to be ≥1-minute bars.
 
+### Offline cache
+If a Databento source directory is missing (drive not mounted) but a complete cache exists for exactly that path,
+`Dataset` serves reads from the cache (read-only, `Dataset.offline == True`). Nothing is rebuilt or written to the source.
+
+## Indicators (`workshop.indicators`)
+```
+python -m workshop.cli indicator describe --script indicators/ema.py --out params.json
+python -m workshop.cli indicator run --script indicators/ema.py --source <dataset> --timeframe 5m \
+       [--start ..] [--end ..] [--max-bars N] [--params-json '{"length": 50}' | --params-file p.json] --out indicator_output.json
+```
+The script contract (PARAMS forms, `compute(df, params)`, overlay schema, error policy) is documented in
+`indicators/README.md`. Implementation: `runner.py` (load bars with the same code as `load`, fresh-compile the script,
+traceback capture), `params.py` (PARAMS parsing/coercion), `overlays.py` (normalization to SPEC 4.1, strict JSON).
+
 ### Note on rolls
 By volume, the NQ H4→M4 roll occurred on 2024-03-11 (not on the 13th–15th), so the integration test loads
 2024-03-08 and 03-11 as well.

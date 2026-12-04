@@ -21,13 +21,23 @@ class Dataset:
     def __init__(self, source: str | Path, workers: int | None = None):
         self.source = Path(source)
         self.workers = workers
+        self._mem: pd.DataFrame | None = None
+        self.built = False
+        self.offline = False
         if not self.source.exists():
+            # Source (e.g. external drive) not mounted: fall back to an existing,
+            # complete cache for exactly this path. Read-only; nothing is rebuilt.
+            cd = _cache.find_source_cache_dir("databento", self.source)
+            idx = _cache.read_index(cd) if cd else None
+            if cd and idx and idx.get("combined") and (cd / "continuous_1m.parquet").exists():
+                self.is_databento, self.offline = True, True
+                self.cache_dir, self.index = cd, idx
+                self.combined_path, self.combined_meta = cd / "continuous_1m.parquet", idx["combined"]
+                return
             raise FileNotFoundError(f"source not found: {source}")
         self.is_databento = dbl.is_databento_dir(self.source)
         if self.source.is_dir() and not self.is_databento:
             raise ValueError(f"directory {source} contains no Databento ohlcv-1m .dbn.zst files")
-        self._mem: pd.DataFrame | None = None
-        self.built = False
         if self.is_databento:
             (self.cache_dir, self.index, self.combined_path,
              self.combined_meta, self.built) = dbl.ensure_continuous(self.source, workers)

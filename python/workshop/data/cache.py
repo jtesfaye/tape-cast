@@ -34,6 +34,12 @@ def source_cache_dir(kind: str, source: str | Path) -> Path:
     return d
 
 
+def find_source_cache_dir(kind: str, source: str | Path) -> Path | None:
+    """Existing cache dir for a source (never creates anything), else None."""
+    d = cache_root() / kind / source_hash(source)
+    return d if (d / "index.json").exists() else None
+
+
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
