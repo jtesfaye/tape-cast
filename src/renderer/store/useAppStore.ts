@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { clampDrawerWidth, clampTerminalHeight, DRAWER_DEFAULT_WIDTH, TERMINAL_DEFAULT_HEIGHT } from '@shared/layout'
 import {
   DEFAULT_MAX_BARS,
   DEFAULT_SETTINGS,
@@ -39,6 +40,9 @@ interface AppState {
   timeframe: Timeframe
   rangePreset: RangePreset
   drawerOpen: boolean
+  drawerWidth: number
+  terminalOpen: boolean
+  terminalHeight: number
   drawerTab: DrawerTab
 
   datasetInfo: DatasetInfo | null
@@ -62,6 +66,12 @@ interface AppState {
   setRangePreset: (p: RangePreset) => Promise<void>
   toggleTheme: () => void
   toggleDrawer: () => void
+  /** `persistChange` writes settings.json. Drag updates skip it until pointer-up. */
+  setDrawerWidth: (width: number, persistChange?: boolean) => void
+  resetDrawerWidth: () => void
+  toggleTerminal: () => void
+  setTerminalHeight: (height: number, persistChange?: boolean) => void
+  resetTerminalHeight: () => void
   setDrawerTab: (t: DrawerTab) => void
   reportRendered: (r: RenderedInfo) => void
 }
@@ -122,6 +132,9 @@ export const useAppStore = create<AppState>((set, get) => {
     timeframe: DEFAULT_SETTINGS.timeframe,
     rangePreset: DEFAULT_SETTINGS.rangePreset,
     drawerOpen: DEFAULT_SETTINGS.drawerOpen,
+    drawerWidth: DEFAULT_SETTINGS.drawerWidth,
+    terminalOpen: DEFAULT_SETTINGS.terminalOpen,
+    terminalHeight: DEFAULT_SETTINGS.terminalHeight,
     drawerTab: 'script',
 
     datasetInfo: null,
@@ -146,7 +159,10 @@ export const useAppStore = create<AppState>((set, get) => {
         datasetPath: s.datasetPath,
         timeframe: s.timeframe,
         rangePreset: s.rangePreset,
-        drawerOpen: s.drawerOpen
+        drawerOpen: s.drawerOpen,
+        drawerWidth: clampDrawerWidth(s.drawerWidth),
+        terminalOpen: Boolean(s.terminalOpen),
+        terminalHeight: clampTerminalHeight(s.terminalHeight)
       })
       if (opts?.autoLoad !== false) await load(true)
     },
@@ -185,6 +201,34 @@ export const useAppStore = create<AppState>((set, get) => {
       const drawerOpen = !get().drawerOpen
       set({ drawerOpen })
       persist({ drawerOpen })
+    },
+
+    setDrawerWidth: (width, persistChange = false) => {
+      const drawerWidth = clampDrawerWidth(width)
+      set({ drawerWidth })
+      if (persistChange) persist({ drawerWidth })
+    },
+
+    resetDrawerWidth: () => {
+      set({ drawerWidth: DRAWER_DEFAULT_WIDTH })
+      persist({ drawerWidth: DRAWER_DEFAULT_WIDTH })
+    },
+
+    toggleTerminal: () => {
+      const terminalOpen = !get().terminalOpen
+      set({ terminalOpen })
+      persist({ terminalOpen })
+    },
+
+    setTerminalHeight: (height, persistChange = false) => {
+      const terminalHeight = clampTerminalHeight(height)
+      set({ terminalHeight })
+      if (persistChange) persist({ terminalHeight })
+    },
+
+    resetTerminalHeight: () => {
+      set({ terminalHeight: TERMINAL_DEFAULT_HEIGHT })
+      persist({ terminalHeight: TERMINAL_DEFAULT_HEIGHT })
     },
 
     setDrawerTab: (drawerTab) => set({ drawerTab }),

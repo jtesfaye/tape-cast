@@ -40,7 +40,7 @@ function DatasetMenu() {
       <button
         onClick={() => setOpen((o) => !o)}
         title={path}
-        className="flex w-full min-w-0 max-w-[260px] items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-hover"
+        className="flex w-full min-w-0 max-w-[220px] items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-hover"
       >
         <span className="truncate">{label}</span>
         <span className="text-muted">▾</span>
@@ -181,6 +181,8 @@ export function TopBar() {
   const toggleTheme = useAppStore((s) => s.toggleTheme)
   const toggleDrawer = useAppStore((s) => s.toggleDrawer)
   const drawerOpen = useAppStore((s) => s.drawerOpen)
+  const toggleTerminal = useAppStore((s) => s.toggleTerminal)
+  const terminalOpen = useAppStore((s) => s.terminalOpen)
   const hasScript = useScriptStore((s) => s.activeScriptPath !== null)
   const autoReload = useScriptStore((s) => s.autoReload)
   const setAutoReload = useScriptStore((s) => s.setAutoReload)
@@ -274,6 +276,16 @@ export function TopBar() {
       >
         {theme === 'dark' ? '☾' : '☀'}
         <span className="hidden xl:inline"> {theme === 'dark' ? 'Dark' : 'Light'}</span>
+      </button>
+      <button
+        data-testid="toggle-terminal"
+        aria-pressed={terminalOpen}
+        aria-label="Toggle terminal"
+        onClick={toggleTerminal}
+        className={`${btn} border-border px-2 font-mono ${terminalOpen ? 'border-accent text-fg' : idle}`}
+        title="Toggle terminal (Ctrl+`)"
+      >
+        &gt;_
       </button>
       <button
         onClick={toggleDrawer}

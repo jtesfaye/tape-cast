@@ -18,7 +18,7 @@ import type {
   Unsubscribe,
   WorkshopErrorCode
 } from '@shared/types'
-import type { ScriptKind, WatchSlot } from '@shared/ipc'
+import type { ScriptKind, TerminalDataEvent, TerminalExitEvent, TerminalSessionInfo, WatchSlot } from '@shared/ipc'
 
 /** Error thrown by every WorkspaceService method. */
 export class WorkspaceError extends Error {
@@ -66,6 +66,18 @@ export interface WorkspaceService {
   listScripts(kind?: ScriptKind): Promise<ScriptEntry[]>
   /** System clipboard via the host (works even when the window is not focused, unlike navigator.clipboard). */
   copyToClipboard(text: string): Promise<void>
+  readClipboard(): Promise<string>
+  /**
+   * Start the user's login shell (`$SHELL -l`) in the workspace root. The renderer does not choose
+   * the executable. Fails with SPAWN_FAILED when node-pty is missing or the shell cannot start.
+   */
+  openTerminal(cols: number, rows: number): Promise<TerminalSessionInfo>
+  writeTerminal(id: string, data: string): Promise<boolean>
+  resizeTerminal(id: string, cols: number, rows: number): Promise<boolean>
+  /** Kill the pty. Safe to call twice. */
+  closeTerminal(id: string): Promise<boolean>
+  onTerminalData(cb: (ev: TerminalDataEvent) => void): Unsubscribe
+  onTerminalExit(cb: (ev: TerminalExitEvent) => void): Unsubscribe
   /**
    * Spec signature: run a backtest from a config JSON file on disk (relative paths inside it resolve next to the file).
    * Strategy errors resolve with `meta.error` set (they do not reject); only runner/IPC failures throw.

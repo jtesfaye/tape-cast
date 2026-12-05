@@ -1,9 +1,8 @@
 # Backtest Workshop
 
 Desktop workstation for turning discretionary price-action ideas into Python indicators and backtests
-(see `docs/SPEC.md`). **Phase 1 (this repo state):** Electron + React shell, local NQ data loader with a parquet
-cache, and a lightweight-charts candlestick chart with timeframe switching. Indicators (Phase 2) and backtests
-(Phase 3) are not implemented yet.
+(see `docs/SPEC.md`). Electron + React shell, local NQ data loader with a parquet cache, a lightweight-charts
+candlestick chart, live indicator reload, backtests, a resizable side panel, and an integrated terminal.
 
 ## Stack
 Electron 39.8.10 (pinned) · React 19 · TypeScript (strict) · Tailwind v4 (`@tailwindcss/vite`) · Zustand ·
@@ -22,8 +21,16 @@ production builds, no remote content/webviews. Revisit when Node is upgraded.
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -e python      # installs the `workshop` package + databento/pandas/pyarrow/pytest
-npm install
+npm install                          # also rebuilds node-pty for Electron 39 (see below)
 ```
+
+`npm install` runs `electron-rebuild` so the terminal's native module (`node-pty`) matches **Electron 39.8.10**,
+not the system Node. That compile needs a C++ toolchain and Python 3:
+
+- **macOS:** Xcode command line tools (`xcode-select --install`). Apple silicon and Intel both rebuild for the Electron binary npm just downloaded.
+- **Linux:** `build-essential` and `python3`.
+
+If the rebuild fails, the chart still launches and the terminal panel shows the error. Fix the toolchain and run `npm run rebuild:native`. Do not upgrade Electron or Node to get past it — Electron stays pinned at 39.8.10 because 40+ does not install on Node 20.17, and `@electron/rebuild` is pinned at 3.7.2 because 4.x requires Node ≥ 22.12.
 
 ## Run
 ```bash
@@ -40,7 +47,7 @@ If the volume isn't mounted the app shows a non-blocking message; use **Open fil
 **Open folder…** (a Databento dir) in the dataset menu instead.
 
 ### Smoke test (`npm run smoke`)
-Builds, then launches the app five times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
+Builds, then launches the app six times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
 1. **main** – loads the default dataset at 5m then 1h through the normal renderer → service → Python path, checks the
    48px top bar isn't clipped/wrapped and that the Auto-Reload label reads exactly "Auto-Reload", prints
    `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
@@ -61,11 +68,37 @@ Builds, then launches the app five times with `WORKSHOP_SMOKE=1` (each with a ha
    `…-smoke-backtest.png` (Tab B: cards + equity + log), `…-smoke-tradelog.png` (selected trade), `…-smoke-backtest-error.png`.
 4. **persist-set** – sets theme=light and timeframe=15m through the store.
 5. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
+6. **terminal** – does **not** load market data. It draws a few synthetic candles, opens the bottom terminal, runs a
+   `printf` whose output is `SMOKE_TERMINAL_PING`, drags the side panel wider, and checks the chart's visible logical
+   range is unchanged (`SMOKE_TERMINAL_OK … range_unchanged=1`). Screenshot while both are open:
+   `$TMPDIR/backtest-workshop-smoke-terminal-open.png`. `npm run smoke -- --only=terminal` runs just this pass.
 
 The smoke `userData` folder is reset before and after. `npm run smoke -- --size=1024x720` exercises a narrow window.
 
+## Resizing the side panel
+
+The divider between the chart and the right-hand drawer (script, parameters, backtest results) is a drag handle.
+
+- **Drag** it left or right. The handle highlights on hover and while dragging. The drawer stays between **280 px and 720 px**, and will not eat the chart down past about 360 px when the window is wide enough to avoid that.
+- **Double-click** the handle to reset to **384 px**. Arrow keys nudge it when the handle is focused.
+- The width is stored in `settings.json` next to theme and timeframe, and restored on the next launch.
+- The chart resizes with the pane and **does not call `fitContent()`**. The visible logical range (the same candles, the same zoom) is put back after every resize, including when the terminal panel changes the chart's height.
+
+## Integrated terminal
+
+A login shell inside the window, for running Claude Code (`claude`, typically `~/.local/bin/claude` on macOS arm64) without leaving the chart.
+
+- **Open / close:** the `>_` button in the top bar, or **Ctrl+`** (same chord on macOS and Linux; Cmd+` is not used). Closing the panel kills the pty. Quitting the app kills it too. Open it again for a fresh shell.
+- **Shell:** `$SHELL -l` (zsh or bash). Login profiles run, then an interactive shell stays up with `~/.local/bin` at the front of `PATH`, so `claude` is found even when the app was not launched from a terminal. The working directory is the workspace root (the repo, when you run `npm run dev`).
+- **Resize:** drag the top edge of the panel. Height is between **120 px and 560 px** (and leaves the chart at least ~160 px when it can). Double-click resets to **240 px**. Open/closed and the height are persisted.
+- **Theme:** the terminal colors follow the app's dark / light theme.
+- **Copy / paste:** select text and press **Ctrl+C** or **Cmd+C** to copy (Ctrl+C with nothing selected still sends interrupt). **Ctrl+V**, **Cmd+V**, or right-click pastes. Ctrl+Shift+C / Ctrl+Shift+V work as well.
+- **Full-screen TUIs** (Claude Code) get a real pty size: xterm.js measures the panel and the main process calls `pty.resize`, so the alternate screen fits the panel. Dragging the panel sends a new size.
+
+The renderer never spawns the process. xterm.js draws the screen; `node-pty` runs in the main process behind `WorkspaceService` (same IPC adapter as the Python bridge). If `node-pty` was not rebuilt for Electron 39, the panel prints the `npm run rebuild:native` instructions instead of a shell.
+
 ## Architecture
-- `src/main` Electron main: settings (`userData/settings.json`), dialogs, `PythonBridge`.
+- `src/main` Electron main: settings (`userData/settings.json`), dialogs, `PythonBridge`, and the terminal pty (`node-pty`).
 - `src/preload` the only bridge: a minimal typed API on `window.workshopBridge` (contextIsolation on, nodeIntegration off).
 - `src/renderer` React app. Components and Zustand stores talk **only** to `WorkspaceService`
   (`services/WorkspaceService.ts`); `ElectronWorkspaceService` is the single file allowed to touch the bridge
@@ -102,7 +135,7 @@ Details live in `python/README.md`; the essentials:
   `cache/databento/<hash of source path>/`. The first build of ~1,557 days takes ~6 minutes (8 worker processes; USB
   drive); later loads take ~0.5–1 s. It is incremental — new/changed daily files are re-read. **To clear it, delete
   the directory:** `rm -rf cache` (it is rebuilt on next load). The source drive is never written to.
-- **Settings** (theme, last dataset, timeframe, range preset, drawer state) are stored by the main process in
+- **Settings** (theme, last dataset, timeframe, range preset, drawer open/width, terminal open/height) are stored by the main process in
   `<userData>/settings.json`, not localStorage.
 
 ## Using indicators (Phase 2)
@@ -312,8 +345,8 @@ picker and the live loop. `useBacktestStore` holds status, result, selection and
   `backtestTimeoutSec` (settings, default 120) bounds a run.
 
 ### Deviations / notes
-- The drawer is 384 px wide (was 320) so the trade log fits; it keeps that width on both tabs, so switching tabs does not
-  resize the chart.
+- The drawer defaults to 384 px (was a fixed 320, then a fixed 384) so the trade log fits. Drag the divider to change it;
+  the width is remembered. It keeps that width on both tabs, so switching tabs does not resize the chart.
 - A save during a run queues exactly one more run (the newest state wins); a button press during a run is ignored.
 - Changing the timeframe does not re-run the backtest automatically (it can be heavy); the old trades are re-snapped.
 - Only the first drawer tab keeps the original "Script & Parameters" naming; the second tab hosts Results and the strategy's

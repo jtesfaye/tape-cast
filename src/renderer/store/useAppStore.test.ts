@@ -99,6 +99,35 @@ describe('useAppStore', () => {
     expect(ws.loadMarketData).not.toHaveBeenCalled()
   })
 
+  it('drawer width persists on commit (not on each drag tick) and the terminal toggle persists', () => {
+    useAppStore.getState().setDrawerWidth(500)
+    expect(useAppStore.getState().drawerWidth).toBe(500)
+    expect(ws.setSettings).not.toHaveBeenCalled()
+    useAppStore.getState().setDrawerWidth(500, true)
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerWidth: 500 })
+    useAppStore.getState().setDrawerWidth(12, true)
+    expect(useAppStore.getState().drawerWidth).toBe(280)
+    useAppStore.getState().resetDrawerWidth()
+    expect(useAppStore.getState().drawerWidth).toBe(384)
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerWidth: 384 })
+    useAppStore.getState().toggleTerminal()
+    expect(useAppStore.getState().terminalOpen).toBe(true)
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ terminalOpen: true })
+    useAppStore.getState().setTerminalHeight(300, true)
+    expect(useAppStore.getState().terminalHeight).toBe(300)
+    useAppStore.getState().resetTerminalHeight()
+    expect(useAppStore.getState().terminalHeight).toBe(240)
+  })
+
+  it('init restores drawer width and the terminal panel', async () => {
+    ws.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, drawerWidth: 510, terminalOpen: true, terminalHeight: 280 })
+    await useAppStore.getState().init({ autoLoad: false })
+    const s = useAppStore.getState()
+    expect(s.drawerWidth).toBe(510)
+    expect(s.terminalOpen).toBe(true)
+    expect(s.terminalHeight).toBe(280)
+  })
+
   it('toggleTheme / toggleDrawer persist', () => {
     useAppStore.getState().toggleTheme()
     expect(useAppStore.getState().theme).toBe('light')

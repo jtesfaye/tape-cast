@@ -51,6 +51,18 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+/* xterm fills the terminal body; the theme sets the actual background. */
+.terminal-host {
+  min-height: 0;
+  background: var(--c-bg);
+}
+.terminal-host .xterm {
+  height: 100%;
+}
+.terminal-host .xterm-viewport {
+  background-color: transparent !important;
+}
+
 /* Python syntax colors for the script viewer (dark default, light override) */
 :root {
   --tok-keyword: #c792ea;

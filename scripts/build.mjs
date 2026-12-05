@@ -8,7 +8,8 @@ export async function buildElectron() {
     platform: 'node',
     target: 'node20',
     format: 'cjs',
-    external: ['electron'],
+    // node-pty is a native addon; bundling it breaks the .node load. Electron loads it from node_modules.
+    external: ['electron', 'node-pty'],
     sourcemap: true,
     logLevel: 'info'
   }

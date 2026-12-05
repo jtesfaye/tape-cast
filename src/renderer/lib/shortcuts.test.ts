@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, tradeNavDelta, type KeyLike } from './shortcuts'
+import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, isToggleTerminalShortcut, tradeNavDelta, type KeyLike } from './shortcuts'
 
 function key(over: Partial<Omit<KeyLike, 'preventDefault'>>) {
   const spy = vi.fn()
@@ -75,6 +75,30 @@ describe('Cmd/Ctrl+Enter shortcut', () => {
     const e = key({ key: 'Enter', metaKey: true, repeat: true })
     expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), runBacktest })).toBe(true)
     expect(runBacktest).not.toHaveBeenCalled()
+  })
+})
+
+describe('Ctrl+` terminal shortcut', () => {
+  it('toggles the terminal and stops the key reaching a focused input', () => {
+    const toggle = vi.fn()
+    const stop = vi.fn()
+    const e = key({ key: '`', ctrlKey: true })
+    e.stopPropagation = stop
+    expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), toggleTerminal: toggle })).toBe(true)
+    expect(e.spy).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(isToggleTerminalShortcut(key({ key: 'Dead', code: 'Backquote', ctrlKey: true }))).toBe(true)
+  })
+
+  it('ignores Cmd+`, Shift/Alt, and key repeat does not toggle twice', () => {
+    expect(isToggleTerminalShortcut(key({ key: '`', metaKey: true }))).toBe(false)
+    expect(isToggleTerminalShortcut(key({ key: '`', ctrlKey: true, shiftKey: true }))).toBe(false)
+    expect(isToggleTerminalShortcut(key({ key: '`', ctrlKey: true, altKey: true }))).toBe(false)
+    const toggle = vi.fn()
+    const e = key({ key: '`', ctrlKey: true, repeat: true })
+    expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), toggleTerminal: toggle })).toBe(true)
+    expect(toggle).not.toHaveBeenCalled()
   })
 })
 

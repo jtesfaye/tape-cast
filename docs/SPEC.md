@@ -76,12 +76,14 @@ The UI follows a **Chart-First Workspace** paradigm with zero modal interruption
         
     -   **Inline Error Toast (Bottom-Left Overlay):** If an AI agent introduces a Python traceback, display a non-blocking, copyable error banner with a "Copy Traceback for Agent" button so the chart stays visible.
         
-3.  **Right Collapsible Drawer (320px width, toggleable):**
+3.  **Right Collapsible Drawer (resizable, default 384px, toggleable):**
     
     -   **Tab A — Script & Parameters:** Embedded lightweight editor (or live read-only viewer if editing externally) + auto-generated parameter sliders/inputs parsed from a `PARAMS` dictionary in the Python script.
         
     -   **Tab B — Backtest Results:** Compact summary cards (Net PnL, Win Rate, Profit Factor, Max Drawdown, Total Trades) and a clickable **Trade Log Table**. Clicking any trade row smoothly scrolls and centers the candlestick chart to that trade's entry/exit timestamp.
         
+4.  **Bottom Terminal (toggleable, height-resizable):** an integrated login shell (`$SHELL -l`) with cwd at the workspace root, so an agent such as Claude Code can be run without leaving the chart. Dragging the drawer or the terminal must not call `fitContent()` and must keep `visibleLogicalRange`.
+       
 
 ## 4. Data & Subprocess Contracts
 

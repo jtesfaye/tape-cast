@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type ScriptChangeMessage, type WorkshopBridge } from '../shared/ipc'
+import { IPC, type ScriptChangeMessage, type TerminalDataEvent, type TerminalExitEvent, type WorkshopBridge } from '../shared/ipc'
 import type { LoadProgress } from '../shared/types'
 
 const bridge: WorkshopBridge = {
@@ -29,7 +29,22 @@ const bridge: WorkshopBridge = {
   readScriptText: (scriptPath) => ipcRenderer.invoke(IPC.readScriptText, scriptPath),
   listScripts: (kind) => ipcRenderer.invoke(IPC.listScripts, kind),
   writeClipboard: (text) => ipcRenderer.invoke(IPC.writeClipboard, text),
-  runBacktest: (req) => ipcRenderer.invoke(IPC.runBacktest, req)
+  readClipboard: () => ipcRenderer.invoke(IPC.readClipboard),
+  runBacktest: (req) => ipcRenderer.invoke(IPC.runBacktest, req),
+  terminalOpen: (cols, rows) => ipcRenderer.invoke(IPC.terminalOpen, cols, rows),
+  terminalWrite: (id, data) => ipcRenderer.invoke(IPC.terminalWrite, id, data),
+  terminalResize: (id, cols, rows) => ipcRenderer.invoke(IPC.terminalResize, id, cols, rows),
+  terminalClose: (id) => ipcRenderer.invoke(IPC.terminalClose, id),
+  onTerminalData: (cb) => {
+    const listener = (_e: unknown, ev: TerminalDataEvent): void => cb(ev)
+    ipcRenderer.on(IPC.terminalData, listener)
+    return () => ipcRenderer.removeListener(IPC.terminalData, listener)
+  },
+  onTerminalExit: (cb) => {
+    const listener = (_e: unknown, ev: TerminalExitEvent): void => cb(ev)
+    ipcRenderer.on(IPC.terminalExit, listener)
+    return () => ipcRenderer.removeListener(IPC.terminalExit, listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('workshopBridge', bridge)

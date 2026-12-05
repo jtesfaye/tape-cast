@@ -1,4 +1,4 @@
-// Build, then run the app three times in smoke mode (WORKSHOP_SMOKE=1), each with a hard timeout:
+// Build, then run the app in smoke mode (WORKSHOP_SMOKE=1), each pass with a hard timeout:
 //   1. main          load NQ 5m + 1h through the normal path, check the top-bar layout, screenshot
 //   2. persist-set   set theme=light + timeframe=15m, confirm main stored them
 //   3. persist-check fresh process, same userData: settings must be restored
@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 // per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
 // renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
-const TIMEOUT_MS = { main: 240_000, indicators: 240_000, backtest: 300_000, 'persist-set': 90_000, 'persist-check': 90_000 }
+const TIMEOUT_MS = { main: 240_000, indicators: 240_000, backtest: 300_000, 'persist-set': 90_000, 'persist-check': 90_000, terminal: 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 // `npm run smoke -- --only=backtest` runs a single pass (development aid; the full run is what counts)
@@ -64,7 +64,9 @@ const PASSES = [
     ]
   },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
-  { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] }
+  { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] },
+  // no market data: terminal echo + drawer drag. Safe to run with --only=terminal
+  { name: 'terminal', expect: [/^SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=\d+ closed=1$/m] }
 ]
 
 function reset() {
@@ -117,5 +119,5 @@ try {
 } finally {
   reset()
 }
-if (allOk) console.log(onlyArg ? `SMOKE_PASS_OK (${onlyArg} only)` : 'SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check)')
+if (allOk) console.log(onlyArg ? `SMOKE_PASS_OK (${onlyArg} only)` : 'SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check, terminal)')
 process.exit(allOk ? 0 : 1)

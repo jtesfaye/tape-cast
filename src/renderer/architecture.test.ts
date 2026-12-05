@@ -37,4 +37,13 @@ describe('portable adapter layer', () => {
   it('the adapter itself does reference the bridge (guards against a vacuous pass)', () => {
     expect(FORBIDDEN.test(readFileSync(join(RENDERER, 'services/ElectronWorkspaceService.ts'), 'utf8'))).toBe(true)
   })
+
+  it('the renderer does not import node-pty, child_process, or fs (those stay in the main process)', () => {
+    const osImport = /from\s+['"]node-pty['"]|require\(\s*['"]node-pty['"]\s*\)|from\s+['"]node:(?:child_process|fs)['"]|from\s+['"](?:child_process|fs)['"]/
+    const offenders = files
+      .map((f) => relative(RENDERER, f))
+      .filter((rel) => !ALLOWED.has(rel) && !rel.endsWith('.test.ts'))
+      .filter((rel) => osImport.test(readFileSync(join(RENDERER, rel), 'utf8')))
+    expect(offenders).toEqual([])
+  })
 })

@@ -17,7 +17,7 @@ import { crosshairFormatter, derivePriceFormat, tickFormatter } from '../lib/for
 import { centerTimeOf, nextVisibleRange } from '../lib/viewport'
 import { BarIndex } from '../chart/barIndex'
 import { buildOverlayModel, legendEntries } from '../chart/overlayModel'
-import { ERROR_DIM, OverlayLayers, type ChartLike, type SeriesLike } from '../chart/applyOverlays'
+import { ERROR_DIM, OverlayLayers, resizeChartPreservingRange, type ChartLike, type SeriesLike } from '../chart/applyOverlays'
 import { setChartHandle, setOverlayStatsSource } from '../chart/chartHandle'
 import { styleLookup, useOverlayStore } from '../store/useOverlayStore'
 import { useScriptStore } from '../store/useScriptStore'
@@ -79,8 +79,13 @@ export function ChartView() {
   // create once
   useEffect(() => {
     const colors = chartColors(useAppStore.getState().theme)
-    const chart = createChart(host.current!, {
-      autoSize: true,
+    const el = host.current!
+    const chart = createChart(el, {
+      // Sized by the observer below. autoSize would change the logical range (bar spacing stays, the
+      // window of bars does not) when the drawer or terminal is dragged; we put the range back.
+      autoSize: false,
+      width: Math.max(el.clientWidth, 1),
+      height: Math.max(el.clientHeight, 1),
       layout: { fontSize: 12, attributionLogo: true },
       crosshair: { mode: CrosshairMode.Normal },
       timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5 },
@@ -103,7 +108,18 @@ export function ChartView() {
     layersRef.current = new OverlayLayers(chart as unknown as ChartLike, candles as unknown as SeriesLike)
     setChartHandle(chart as unknown as ChartLike)
     setOverlayStatsSource(() => layersRef.current?.drawnCounts() ?? { zones: 0, levels: 0, trades: 0, tradeBoxes: 0 })
+    let alive = true
+    let generation = 0
+    const ro = new ResizeObserver(() => {
+      if (!alive) return
+      const gen = ++generation
+      resizeChartPreservingRange(chart, el.clientWidth, el.clientHeight, undefined, () => alive && gen === generation)
+    })
+    ro.observe(el)
     return () => {
+      alive = false
+      generation += 1
+      ro.disconnect()
       setChartHandle(null)
       setOverlayStatsSource(null)
       layersRef.current?.dispose()
