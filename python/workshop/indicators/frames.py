@@ -39,6 +39,21 @@ def source_signature(source: str, timeframe: str) -> tuple | None:
     return None
 
 
+def roll_boundaries(source: str) -> list[int]:
+    """Epoch seconds (UTC midnight) of each contract roll in a Databento dataset's continuous series.
+
+    The front month is chosen per daily file, so the roll happens at the UTC-day boundary of the roll date recorded in
+    the cache index. Generic .parquet/.csv sources have no roll information (empty list).
+    """
+    from datetime import datetime, timezone
+
+    cd = _cache.find_source_cache_dir("databento", source)
+    if cd is None:
+        return []
+    rolls = (_cache.read_index(cd).get("combined") or {}).get("rolls") or []
+    return [int(datetime.strptime(r[0], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) for r in rolls]
+
+
 class FrameCache:
     def __init__(self, maxsize: int = 4):
         self.maxsize = maxsize

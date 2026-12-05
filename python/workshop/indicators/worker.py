@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 from typing import Any, TextIO
@@ -52,10 +53,22 @@ def handle_run(req: dict, cache: FrameCache) -> dict:
     return runner.run_on_frame(script, df.copy(), timeframe, params, load_ms=load_ms, t_total=t_total)
 
 
+def handle_backtest(req: dict, cache: FrameCache) -> dict:
+    """Backtest per `req["config"]` (same shape as the `backtest run --config` JSON), on the cached bars."""
+    from ..backtest.runner import run_backtest
+
+    cfg = req.get("config")
+    if not isinstance(cfg, dict):
+        raise ValueError("backtest needs a 'config' object")
+    return run_backtest(cfg, cache)
+
+
 def handle(req: dict, cache: FrameCache) -> Any:
     op = req.get("op")
     if op == "run":
         return handle_run(req, cache)
+    if op == "backtest":
+        return handle_backtest(req, cache)
     if op == "describe":
         if not req.get("script"):
             raise ValueError("describe needs 'script'")
@@ -93,6 +106,10 @@ def serve(inp: TextIO, out: TextIO) -> int:
         if resp["ok"] and isinstance(resp["result"], dict) and "overlays" in resp["result"]:
             # strict JSON; a non-finite value is turned into meta.error in place
             text = '{"id":%s,"ok":true,"result":%s}' % (json.dumps(rid), runner.dumps_payload(resp["result"]))
+        elif resp["ok"] and isinstance(resp["result"], dict) and "equity_curve" in resp["result"]:
+            from ..backtest.runner import dumps_strict  # backtest payload: same strictness, never kills the loop
+
+            text = '{"id":%s,"ok":true,"result":%s}' % (json.dumps(rid), dumps_strict(resp["result"]))
         else:
             text = json.dumps(resp, allow_nan=False, separators=(",", ":"), default=str)
         out.write(text + "\n")
@@ -100,8 +117,20 @@ def serve(inp: TextIO, out: TextIO) -> int:
     return 0
 
 
+def _warm_backtesting() -> None:
+    """Import Backtesting.py (bokeh-free) in the background so the first backtest does not pay for it."""
+    try:
+        from ..backtest import engine  # noqa: F401
+        from ..backtest._btimport import import_backtesting
+
+        import_backtesting()
+    except Exception:
+        pass  # the first backtest reports a real error
+
+
 def main() -> int:
     """Entry point. Protect the protocol channel from stray output of any kind."""
+    threading.Thread(target=_warm_backtesting, daemon=True).start()
     # Keep a private handle on the real stdout, then point fd 1 (and sys.stdout) at stderr so that
     # print(), C extensions and child processes writing to stdout can never corrupt the protocol.
     sys.dont_write_bytecode = True  # no stale .pyc for helper modules a script imports

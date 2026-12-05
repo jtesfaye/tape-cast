@@ -6,7 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "workshop"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["databento", "pandas", "pyarrow", "pytest"]
+# backtesting is pinned: the bokeh-free import in workshop/backtest/_btimport.py was verified against exactly this version
+# (Backtesting.py is AGPL-3.0, see README).
+dependencies = ["databento", "pandas", "pyarrow", "pytest", "backtesting==0.6.6"]
 
 [tool.setuptools.packages.find]
 include = ["workshop*"]

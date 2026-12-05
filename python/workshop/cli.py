@@ -40,7 +40,13 @@ def build_parser() -> argparse.ArgumentParser:
     ir.add_argument("--params-json", help="JSON object of parameter overrides")
     ir.add_argument("--params-file", help="file containing a JSON object of parameter overrides")
     ir.add_argument("--out", required=True)
-    sub.add_parser("worker", help="Persistent indicator worker (JSON lines on stdin/stdout)")
+    sub.add_parser("worker", help="Persistent indicator/backtest worker (JSON lines on stdin/stdout)")
+
+    bt = sub.add_parser("backtest", help="Backtests (Backtesting.py)")
+    bsub = bt.add_subparsers(dest="backtest_command", required=True)
+    br = bsub.add_parser("run", help="Run a strategy per a config JSON -> backtest_output.json")
+    br.add_argument("--config", required=True, help="JSON config (strategy, source, timeframe, params, capital ...)")
+    br.add_argument("--out", help="output path (default: config.out, else <tmp>/backtest-workshop/backtest_output.json)")
     idsc = isub.add_parser("describe", help="List a script's PARAMS")
     idsc.add_argument("--script", required=True)
     idsc.add_argument("--out", required=True)
@@ -111,6 +117,19 @@ def cmd_indicator(args) -> int:
     return 0
 
 
+def cmd_backtest(args) -> int:
+    from .backtest import runner as btrunner
+
+    payload, out = btrunner.run_config_file(args.config, args.out)  # config/dataset problems raise -> exit 1
+    m, s = payload["meta"], payload["summary"]
+    print(json.dumps({
+        "ok": m["error"] is None, "out": out, "error": _first_line(m["error"]),
+        "trades": s["total_trades"], "net_pnl": s["net_pnl"], "run_ms": m["run_ms"], "load_ms": m["load_ms"],
+        "total_ms": m["total_ms"],
+    }))
+    return 0
+
+
 def _first_line(tb: str | None) -> str | None:
     return tb.strip().splitlines()[-1] if tb else None
 
@@ -128,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_load(args)
         if args.command == "indicator":
             return cmd_indicator(args)
+        if args.command == "backtest":
+            return cmd_backtest(args)
         if args.command == "worker":
             from .indicators.worker import main as worker_main
 

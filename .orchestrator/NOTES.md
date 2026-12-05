@@ -42,3 +42,6 @@
 - q3r -> 6f85137 (WIP was complete; only a latency test bound widened 400->1500ms). Mine (00:48-01:00 CST, Docker Desktop hogging ~400% CPU on Mac): typecheck OK, build OK, vitest 166/166, pytest 48, smoke SMOKE_ALL_OK (fvg zones painted=30, rsi pane, sessions 20 levels/16 markers, viewport unchanged on reload, toast OK). FF-merged to main, pushed, wip/phase2-render deleted local+remote. Screenshot logs/smoke-q3.png.
 - 00:57 CST: q4 drawer launched on main (prompt q4r_drawer.md = q4_drawer + picker/toast/Auto-Reload/screenshot preamble).
 - q4 -> fa988da on main (script picker, Tab A viewer+params, demo_all.py, Auto-Reload label fix, host clipboard fallback). Mine (01:55-02:05 CST): typecheck OK, build OK, vitest 190/190 (23 files), pytest 52, smoke SMOKE_ALL_OK (main, indicators, persist-set, persist-check). SMOKE_IND_OK lines=4 zones=40 levels=20 markers=16 panes=2 painted_zones=32 painted_levels=2; WATCH_OK detect 56ms roundtrip 647ms range unchanged; ERR_OK toast+line highlight, recovered. Screenshots: logs/smoke-q4-indicators.png, smoke-q4-indicators-final.png, smoke-q4-error.png. Pushed main. Stopped before Phase 3.
+
+## Phase 3 run log (2026-12-05, CST)
+- Approved 07:58. Prompts r1_engine (Backtesting.py runner/economics/IPC), r2_ui (trade overlays, Tab B, trade log jump, smoke). r1 launched 07:59.

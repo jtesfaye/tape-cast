@@ -80,6 +80,14 @@ def loaded_script(path: str | Path):
 
 # ---------- describe ----------
 
+def _is_strategy_module(mod) -> bool:
+    """True if the script defines a backtesting.Strategy (only imports backtesting when there is no compute())."""
+    from ..backtest.engine import has_strategy
+
+    return has_strategy(mod)
+
+
+
 def describe(script: str | Path) -> dict:
     out: dict[str, Any] = {"script_name": Path(script).name, "params": [], "error": None}
     if not Path(script).is_file():
@@ -87,8 +95,9 @@ def describe(script: str | Path) -> dict:
     try:
         with loaded_script(script) as mod:
             out["params"] = [s.to_dict() for s in parse_params(getattr(mod, "PARAMS", None))]
-            if not callable(getattr(mod, "compute", None)):
-                raise ScriptError("script must define compute(df, params)")
+            if not callable(getattr(mod, "compute", None)) and not _is_strategy_module(mod):
+                raise ScriptError(
+                    "script must define compute(df, params) (indicator) or a backtesting.Strategy subclass (strategy)")
     except (Exception, SystemExit):
         out["error"] = traceback.format_exc()
         out["params"] = []
