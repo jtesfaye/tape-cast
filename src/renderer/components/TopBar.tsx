@@ -9,6 +9,7 @@ import {
 import { workspace } from '../services'
 import { useAppStore } from '../store/useAppStore'
 import { useScriptStore } from '../store/useScriptStore'
+import { useBacktestStore } from '../store/useBacktestStore'
 import { datasetLabel } from '../lib/format'
 import { statusDotClass, statusText } from '../lib/scriptStatus'
 
@@ -183,6 +184,10 @@ export function TopBar() {
   const autoReload = useScriptStore((s) => s.autoReload)
   const setAutoReload = useScriptStore((s) => s.setAutoReload)
   const runNow = useScriptStore((s) => s.runNow)
+  const btStatus = useBacktestStore((s) => s.status)
+  const runBacktest = useBacktestStore((s) => s.run)
+  const btRunning = btStatus.kind === 'running'
+  const btName = useBacktestStore((s) => s.strategyPath)?.split(/[\\/]/).pop() ?? 'no strategy'
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2">
@@ -241,8 +246,22 @@ export function TopBar() {
       >
         <span className="hidden xl:inline">Run </span>Indicator
       </button>
-      <button disabled className={`${btn} border-border ${disabled}`} title="Run Backtest (Phase 3)">
-        <span className="hidden xl:inline">Run </span>Backtest
+      <button
+        disabled={btRunning}
+        onClick={() => void runBacktest()}
+        data-testid="run-backtest"
+        className={`${btn} border-border ${btRunning ? disabled : idle}`}
+        title={
+          btStatus.kind === 'error'
+            ? `Backtest failed: ${btStatus.message}`
+            : `Run Backtest: ${btName} (Cmd/Ctrl+Enter)`
+        }
+      >
+        {btRunning ? 'Running…' : (
+          <>
+            <span className="hidden xl:inline">Run </span>Backtest
+          </>
+        )}
       </button>
 
       <button

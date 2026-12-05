@@ -248,6 +248,33 @@ on the live chart (`src/renderer/chart/`):
   zones actually painted (fvg), the viewport after every timeframe switch and after a save, and the break → toast →
   fix → toast-cleared cycle.
 
-## Phase 3 extension points
-- **Backtest** — `python/workshop/backtest/` (stub, Backtesting.py) producing `backtest_output.json` per SPEC §4.2
-  (`BacktestResultPayload`); wire `WorkspaceService.runBacktest`, the Backtest Results drawer tab and trade overlays.
+## Backtesting (Phase 3.1)
+
+Strategies live in `strategies/*.py` and run on [Backtesting.py](https://kernc.github.io/backtesting.py/) 0.6.6
+(pinned in `python/pyproject.toml`). The contract, config file and examples (`ema_cross`, `fvg_retest`,
+`session_sweep`) are in [`strategies/README.md`](strategies/README.md).
+
+```
+.venv/bin/python -m workshop.cli backtest run --config backtest_config.json
+```
+In the app: **Run Backtest** in the top bar or **Cmd/Ctrl+Enter** runs the active strategy
+(`settings.activeStrategyPath`, default `strategies/ema_cross.py`) on exactly the bars on the chart. The host API is
+`WorkspaceService.runBacktest(configPath)` (config file) and `runBacktestConfig(config)` (built from the current
+state); both go through the persistent Python worker (`backtest` op), so the bar cache is shared with indicator runs.
+`useBacktestStore` holds status + last result. Rendering the results (drawer tab, trade overlays) is Phase 3.2.
+
+- **License note.** Backtesting.py is **AGPL-3.0**. This project only imports it as a library inside a local desktop app;
+  if you distribute or host a modified combination, check the AGPL obligations. We never call `bt.plot()` and never
+  import bokeh plotting (a stub module replaces `backtesting._plotting`, which also saves ~4 s of import time).
+- **Economics (NQ, USD)**: $50,000 capital, 1 contract, $4.50 per contract round turn, 1 tick (0.25 pt) slippage per
+  side, $20/point. The engine runs Backtesting.py in index points with a huge cash balance (sizing in whole contracts
+  is never margin-limited) and computes USD itself; equity is marked to market per bar close.
+- **Rolls**: prices are raw (unadjusted), so a contract roll is a price gap, not a trade. Open positions are
+  force-closed on the last bar before a roll (`exit_reason: "roll"`, repriced to that bar's close) and the strategy is
+  skipped on that bar. Roll dates come from the dataset's front-month info; override with `roll_times`, disable with
+  `force_close_on_roll: false`.
+- **Errors** (bad strategy, exception, timeout, worker crash) resolve with `meta.error` (traceback) and an empty result;
+  `backtestTimeoutSec` (settings, default 120) bounds a run.
+
+## Next
+- Phase 3.2: Backtest Results drawer tab, equity chart, trade list and trade overlays on the chart.

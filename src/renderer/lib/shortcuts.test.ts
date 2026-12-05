@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleGlobalShortcut, isRunIndicatorShortcut, type KeyLike } from './shortcuts'
+import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, type KeyLike } from './shortcuts'
 
 function key(over: Partial<Omit<KeyLike, 'preventDefault'>>) {
   const spy = vi.fn()
@@ -51,5 +51,29 @@ describe('Cmd/Ctrl+R shortcut', () => {
     expect(handleGlobalShortcut(e, { runIndicator: run })).toBe(true)
     expect(e.spy).toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe('Cmd/Ctrl+Enter shortcut', () => {
+  it('runs the backtest (not the indicator) and prevents the default', () => {
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      const runBacktest = vi.fn()
+      const runIndicator = vi.fn()
+      const e = key({ key: 'Enter', ...mod })
+      expect(handleGlobalShortcut(e, { runIndicator, runBacktest })).toBe(true)
+      expect(e.spy).toHaveBeenCalledTimes(1)
+      expect(runBacktest).toHaveBeenCalledTimes(1)
+      expect(runIndicator).not.toHaveBeenCalled()
+    }
+  })
+
+  it('ignores plain Enter, Shift/Alt variants and auto-repeat', () => {
+    expect(isRunBacktestShortcut(key({ key: 'Enter' }))).toBe(false)
+    expect(isRunBacktestShortcut(key({ key: 'Enter', metaKey: true, shiftKey: true }))).toBe(false)
+    expect(isRunBacktestShortcut(key({ key: 'Enter', ctrlKey: true, altKey: true }))).toBe(false)
+    const runBacktest = vi.fn()
+    const e = key({ key: 'Enter', metaKey: true, repeat: true })
+    expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), runBacktest })).toBe(true)
+    expect(runBacktest).not.toHaveBeenCalled()
   })
 })

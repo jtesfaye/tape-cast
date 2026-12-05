@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  BacktestConfig,
   BacktestResultPayload,
   DatasetInfo,
   IndicatorOutputPayload,
@@ -64,7 +65,13 @@ export interface WorkspaceService {
   listScripts(): Promise<ScriptEntry[]>
   /** System clipboard via the host (works even when the window is not focused, unlike navigator.clipboard). */
   copyToClipboard(text: string): Promise<void>
+  /**
+   * Spec signature: run a backtest from a config JSON file on disk (relative paths inside it resolve next to the file).
+   * Strategy errors resolve with `meta.error` set (they do not reject); only runner/IPC failures throw.
+   */
   runBacktest(configPath: string): Promise<BacktestResultPayload>
+  /** Convenience: run a backtest from an in-memory config (built from the current script / timeframe / window / params). */
+  runBacktestConfig(config: BacktestConfig): Promise<BacktestResultPayload>
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   getDatasetInfo(source: string): Promise<DatasetInfo>

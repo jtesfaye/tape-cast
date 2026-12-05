@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useAppStore, type DrawerTab } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
+import { useBacktestStore } from './store/useBacktestStore'
 import { handleGlobalShortcut } from './lib/shortcuts'
 import { workspace } from './services'
 import { runSmoke } from './smoke'
@@ -59,6 +60,7 @@ export function App() {
         // indicator as soon as bars are available (it subscribes to data loads)
         void useAppStore.getState().init()
         void useScriptStore.getState().init()
+        void useBacktestStore.getState().init()
       }
     })()
     return () => {
@@ -66,10 +68,13 @@ export function App() {
     }
   }, [])
 
-  // Cmd/Ctrl+R = Run Indicator (the app menu has no Reload accelerator; preventDefault is belt and braces)
+  // Cmd/Ctrl+R = Run Indicator, Cmd/Ctrl+Enter = Run Backtest (the app menu has no Reload accelerator; preventDefault is belt and braces)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      handleGlobalShortcut(e, { runIndicator: () => useScriptStore.getState().runNow('button') })
+      handleGlobalShortcut(e, {
+        runIndicator: () => useScriptStore.getState().runNow('button'),
+        runBacktest: () => void useBacktestStore.getState().run()
+      })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

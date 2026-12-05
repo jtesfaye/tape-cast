@@ -5,7 +5,8 @@ sequential. Logs and anything a script prints go to stderr.
 
   request : {"id": 7, "op": "run", "script": "...", "source": "...", "timeframe": "5m",
              "start": 1700000000, "end": 1710000000, "max_bars": 300000, "params": {...}}
-            {"id": 8, "op": "describe", "script": "..."}
+            {"id": 8, "op": "describe", "script": "..."}      (also accepts strategies)
+            {"id": 11, "op": "backtest", "config": {"strategy": "...", "source": "...", "timeframe": "5m", ...}}
             {"id": 9, "op": "ping"}      {"id": 10, "op": "shutdown"}
   response: {"id": 7, "ok": true,  "result": <indicator_output.json payload | describe result>}
             {"id": 7, "ok": false, "error": {"type": "FileNotFoundError", "message": "...", "traceback": "..."}}

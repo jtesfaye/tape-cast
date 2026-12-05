@@ -78,6 +78,12 @@ def run_config_file(config_path: str, out: str | None = None) -> tuple[dict, str
     """CLI helper: read the config, run, write `backtest_output.json`; returns (payload, output path)."""
     raw, base = load_config_file(config_path)
     payload = run_backtest(raw, base_dir=base)
-    target = out or (raw.get("out") if isinstance(raw, dict) else None) or str(DEFAULT_OUT)
+    cfg_out = raw.get("out") if isinstance(raw, dict) else None
+    if out:
+        target = Path(out)  # an explicit --out is relative to where the command runs
+    elif isinstance(cfg_out, str) and cfg_out:
+        target = Path(cfg_out) if Path(cfg_out).is_absolute() else base / cfg_out  # config paths: next to the config
+    else:
+        target = DEFAULT_OUT
     write_output(payload, target)
     return payload, str(target)

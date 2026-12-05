@@ -324,3 +324,75 @@ def test_warm_run_on_real_5m_is_fast(worker, name, capsys):
               f"runner_total_ms(median)={med_total} wall_ms(median, incl. pipe+parse)={med_wall:.0f} "
               f"payload={sizes[0] / 1024:.0f}KB")
     assert med_wall < 400
+
+
+# ---------------- backtest op ----------------
+
+BUY_ONCE = """
+from backtesting import Strategy
+
+
+class Once(Strategy):
+    def init(self):
+        pass
+
+    def next(self):
+        if len(self.data) - 1 == 5:
+            self.buy(size=2, tag="W")
+"""
+
+
+def bt_config(strategy, source, **over):
+    return {"strategy": str(strategy), "source": str(source), "timeframe": "1m", **over}
+
+
+def test_backtest_op_reuses_the_bar_cache_and_returns_the_contract(worker, csv_source, tmp_path):
+    s = script(tmp_path, BUY_ONCE, "once.py")
+    first = worker.request("backtest", 60, config=bt_config(s, csv_source))
+    assert first["ok"], first
+    r1 = first["result"]
+    assert r1["meta"]["error"] is None and r1["summary"]["total_trades"] == 1 and r1["trades"][0]["size"] == 2
+    assert r1["trades"][0]["tags"] == ["W"] and r1["trades"][0]["exit_reason"] == "end"
+    assert set(r1) == {"meta", "summary", "equity_curve", "trades"}
+    assert r1["meta"]["load_ms"] > 0
+    second = worker.request("backtest", 60, config=bt_config(s, csv_source, contracts=3))["result"]
+    assert second["meta"]["load_ms"] == 0  # same bars as the first run (and as the chart / indicators): served from the cache
+    assert second["trades"][0]["size"] == 2  # explicit size= in the strategy wins over the configured contracts
+    # indicator runs on the same worker share that cache entry
+    ind = worker.run(EXAMPLES / "ema.py", csv_source, tf="1m")["result"]
+    assert ind["meta"]["load_ms"] == 0
+
+
+def test_backtest_strategy_errors_are_payloads_config_errors_are_protocol_errors(worker, csv_source, tmp_path):
+    bad = script(tmp_path, "from backtesting import Strategy\n\nclass B(Strategy):\n    def init(self):\n        raise ValueError('nope')\n    def next(self): pass\n", "bad.py")
+    r = worker.request("backtest", 60, config=bt_config(bad, csv_source))
+    assert r["ok"] and "ValueError: nope" in r["result"]["meta"]["error"] and r["result"]["trades"] == []
+    assert f'File "{bad}", line 5, in init' in r["result"]["meta"]["error"]
+    for conf, needle in (
+        (bt_config(tmp_path / "missing.py", csv_source), "strategy script not found"),
+        (bt_config(bad, tmp_path / "nodata.csv"), "source not found"),
+        (bt_config(bad, csv_source, contracts=0.5), "contracts"),
+        ("not-an-object", "needs a 'config' object"),
+    ):
+        r = worker.request("backtest", 60, config=conf)
+        assert r["ok"] is False and needle in r["error"]["message"], (conf, r)
+    assert worker.request("ping")["ok"]  # the worker survived all of it
+
+
+def test_backtest_strategy_calling_sys_exit_does_not_kill_the_worker(worker, csv_source, tmp_path):
+    s = script(tmp_path, "import sys\nfrom backtesting import Strategy\n\nclass X(Strategy):\n    def init(self):\n        pass\n    def next(self):\n        sys.exit(2)\n", "x.py")
+    r = worker.request("backtest", 60, config=bt_config(s, csv_source))
+    assert r["ok"] and "SystemExit" in r["result"]["meta"]["error"]
+    assert worker.request("ping")["ok"]
+
+
+@pytest.mark.skipif(not _have_cache(), reason="no cached NQ dataset (./cache) available")
+def test_backtest_on_real_5m_through_the_worker_is_fast_when_warm(worker):
+    cfg_ = bt_config(REPO / "strategies" / "session_sweep.py", REAL_SOURCE, timeframe="5m")
+    first = worker.request("backtest", 120, config=cfg_)["result"]
+    assert first["meta"]["error"] is None and first["summary"]["total_trades"] > 5
+    t0 = time.perf_counter()
+    again = worker.request("backtest", 120, config=cfg_)
+    wall = (time.perf_counter() - t0) * 1000
+    assert again["result"]["meta"]["load_ms"] == 0 and again["result"]["summary"] == first["summary"]
+    assert wall < 5000

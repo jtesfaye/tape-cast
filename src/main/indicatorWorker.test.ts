@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
-import type { IndicatorOutputPayload, Result } from '../shared/types'
+import type { BacktestResultPayload, IndicatorOutputPayload, Result } from '../shared/types'
 import { IndicatorWorkerClient } from './indicatorWorker'
 
 /** Fake `python -m workshop.cli worker`: records requests, lets the test emit lines / exit. pid is undefined on purpose (never signals a real group). */
@@ -44,12 +44,14 @@ describe('IndicatorWorkerClient (fake child process)', () => {
   let children: FakeChild[]
   let client: IndicatorWorkerClient
   let timeoutMs: number
+  let btTimeoutMs: number
 
   const mk = (supersedeKillMs = 2000) =>
     new IndicatorWorkerClient({
       repoRoot: dir,
       getPythonPath: () => process.execPath, // exists; never actually executed
       getTimeoutMs: () => timeoutMs,
+      getBacktestTimeoutMs: () => btTimeoutMs,
       supersedeKillMs,
       spawnFn: () => {
         const c = new FakeChild()
@@ -69,6 +71,7 @@ describe('IndicatorWorkerClient (fake child process)', () => {
     writeFileSync(script, 'def compute(df, params): return {}\n')
     children = []
     timeoutMs = 30_000
+    btTimeoutMs = 120_000
     client = mk()
   })
   afterEach(() => {
@@ -302,6 +305,105 @@ describe('IndicatorWorkerClient (fake child process)', () => {
       lastRun().say({ id: lastRun().sent[2].id, ok: true, result: okPayload() })
       expect((await r2).ok).toBe(true)
       expect((await a).ok).toBe(false)
+    })
+  })
+
+  describe('backtest op', () => {
+    const btPayload = (error: string | null = null): BacktestResultPayload => ({
+      summary: { net_pnl: 0, win_rate: 0, profit_factor: null, max_drawdown: 0, total_trades: 0 },
+      equity_curve: [],
+      trades: [],
+      meta: { strategy: null, script_name: 's.py', error }
+    })
+    const config = () => ({ strategy: script, source: dir, timeframe: '5m' as const, params: { fast: 3 } })
+
+    it('sends op "backtest" with the config (max_bars defaulted) and resolves from the response', async () => {
+      const p = client.backtest({ config: config() })
+      await flush()
+      lastRun().ready()
+      await flush()
+      const sent = lastRun().sent[0]
+      expect(sent).toMatchObject({ op: 'backtest', config: { strategy: script, source: dir, timeframe: '5m', params: { fast: 3 } } })
+      expect((sent.config as { max_bars: number }).max_bars).toBeGreaterThan(0)
+      lastRun().say({ id: sent.id, ok: true, result: btPayload() })
+      expect(await p).toEqual({ ok: true, data: btPayload() })
+    })
+
+    it('reads a config file and resolves relative strategy/source paths next to it', async () => {
+      mkdirSync(join(dir, 'data'))
+      const cfg = join(dir, 'c.json')
+      writeFileSync(cfg, JSON.stringify({ strategy: 's.py', source: 'data', timeframe: '1h' }))
+      const p = client.backtest({ configPath: cfg })
+      await vi.waitFor(() => expect(children).toHaveLength(1)) // the config is read from real disk
+      lastRun().ready()
+      await flush()
+      const sent = lastRun().sent[0]
+      expect(sent).toMatchObject({ op: 'backtest', config: { strategy: script, source: join(dir, 'data'), timeframe: '1h' } })
+      lastRun().say({ id: sent.id, ok: true, result: btPayload() })
+      expect((await p).ok).toBe(true)
+    })
+
+    it('reports a missing / malformed config and a missing strategy without spawning', async () => {
+      expect(await client.backtest({ configPath: join(dir, 'nope.json') })).toMatchObject({
+        ok: false, error: { code: 'SCRIPT_NOT_FOUND' }
+      })
+      writeFileSync(join(dir, 'bad.json'), '{not json')
+      expect(await client.backtest({ configPath: join(dir, 'bad.json') })).toMatchObject({ ok: false, error: { code: 'UNKNOWN' } })
+      expect(await client.backtest({ config: { ...config(), strategy: join(dir, 'missing.py') } })).toMatchObject({ ok: false })
+      expect(children).toHaveLength(0)
+    })
+
+    it('uses the backtest timeout (not the indicator one) and answers with an error payload', async () => {
+      timeoutMs = 1000
+      btTimeoutMs = 4000
+      const p = client.backtest({ config: config() })
+      await flush()
+      lastRun().ready()
+      await vi.advanceTimersByTimeAsync(3900)
+      expect(lastRun().killed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      const r = (await p) as { ok: true; data: BacktestResultPayload }
+      expect(r.ok).toBe(true)
+      expect(r.data.meta?.error).toMatch(/^Timed out after 4s/)
+      expect(r.data.trades).toEqual([])
+    })
+
+    it('a worker crash during a backtest is reported in the payload, then the worker restarts', async () => {
+      const p = client.backtest({ config: config() })
+      await flush()
+      lastRun().ready()
+      await flush()
+      lastRun().stderr.write('MemoryError\n')
+      await flush()
+      lastRun().die(137)
+      const r = (await p) as { ok: true; data: BacktestResultPayload }
+      expect(r.data.meta?.error).toMatch(/137|MemoryError/)
+      const next = client.backtest({ config: config() })
+      await flush()
+      expect(children).toHaveLength(2)
+      children[1].ready()
+      await flush()
+      children[1].say({ id: children[1].sent[0].id, ok: true, result: btPayload() })
+      expect((await next).ok).toBe(true)
+    })
+
+    it('a newer backtest supersedes older ones (ABORTED), while indicator runs are never dropped', async () => {
+      const a = client.backtest({ config: config() }) // executing
+      await flush()
+      const b = client.backtest({ config: config() })
+      const c = client.backtest({ config: config() })
+      const run = client.run(req())
+      expect(await a).toMatchObject({ ok: false, error: { code: 'ABORTED' } })
+      expect(await b).toMatchObject({ ok: false, error: { code: 'ABORTED' } })
+      lastRun().ready()
+      lastRun().say({ id: lastRun().sent[0].id, ok: true, result: btPayload() }) // the dropped one finishes
+      await flush()
+      lastRun().say({ id: lastRun().sent[1].id, ok: true, result: btPayload() })
+      await flush()
+      lastRun().say({ id: lastRun().sent[2].id, ok: true, result: okPayload() })
+      expect(lastRun().sent.map((m) => m.op)).toEqual(['backtest', 'backtest', 'run'])
+      expect((await c).ok).toBe(true)
+      expect((await run).ok).toBe(true)
     })
   })
 

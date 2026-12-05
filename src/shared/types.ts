@@ -93,29 +93,119 @@ export interface IndicatorOutputPayload {
 
 // ---- 4.2 backtest_output.json ----
 
+export type TradeExitReason = 'sl' | 'tp' | 'signal' | 'end' | 'roll'
+
 export interface BacktestTrade {
   id: string
   side: 'LONG' | 'SHORT'
+  /** UTC epoch seconds of the entry / exit BAR of the active timeframe (aligned with the chart) */
   entry_time: number
+  /** fill prices, slippage included */
   entry_price: number
   exit_time: number
   exit_price: number
-  stop_loss: number
-  take_profit: number
+  stop_loss: number | null
+  take_profit: number | null
+  /** net USD (after commission and slippage) */
   pnl: number
   tags: string[]
+  // ---- extras written by workshop.cli (optional for hand-written payloads) ----
+  size?: number
+  pnl_points?: number
+  gross_pnl?: number
+  commission?: number
+  slippage?: number
+  bars_held?: number
+  exit_reason?: TradeExitReason
+}
+
+/** SPEC 4.2 summary (USD) plus the extras the runner adds. */
+export interface BacktestSummary {
+  net_pnl: number
+  win_rate: number
+  /** gross win / gross loss; null when there are no losing trades */
+  profit_factor: number | null
+  /** USD, <= 0, from the mark-to-market equity */
+  max_drawdown: number
+  total_trades: number
+  starting_capital?: number
+  ending_equity?: number
+  return_pct?: number
+  max_dd_pct?: number
+  gross_profit?: number
+  gross_loss?: number
+  avg_trade?: number
+  avg_win?: number
+  avg_loss?: number
+  expectancy?: number
+  best_trade?: number
+  worst_trade?: number
+  winning_trades?: number
+  losing_trades?: number
+  commissions?: number
+  slippage_cost?: number
+  sharpe?: number | null
+  exposure_pct?: number
+  avg_bars_held?: number
+  start_time?: number | null
+  end_time?: number | null
+  bars?: number
+}
+
+export interface BacktestMeta {
+  strategy: string | null
+  script_name: string
+  /** full traceback when the strategy failed, else null */
+  error: string | null
+  timeframe?: Timeframe
+  bar_count?: number
+  params?: ParamMap
+  params_schema?: ParamSpecInfo[]
+  load_ms?: number
+  run_ms?: number
+  total_ms?: number
+  assumptions?: Record<string, unknown>
+  notes?: string[]
+  warnings?: string[]
+  /** positions force-closed before a contract roll */
+  roll_closes?: number
 }
 
 export interface BacktestResultPayload {
-  summary: {
-    net_pnl: number
-    win_rate: number
-    profit_factor: number
-    max_drawdown: number
-    total_trades: number
-  }
+  summary: BacktestSummary
+  /** UTC seconds aligned to bar times; downsampled to <= 5000 points (extremes kept) */
   equity_curve: TimeValue[]
   trades: BacktestTrade[]
+  meta?: BacktestMeta
+}
+
+/** What the host needs to run a backtest: a config file on disk (spec: runBacktest(configPath)) or a config object. */
+export type RunBacktestRequest = { configPath: string } | { config: BacktestConfig }
+
+/**
+ * Backtest config (the JSON `workshop.cli backtest run --config` reads). Economics default to NQ:
+ * $50,000 capital, 1 contract, $4.50 per contract round turn, 1 tick (0.25 pt) slippage per side, $20/point.
+ */
+export interface BacktestConfig {
+  strategy: string
+  source: string
+  timeframe: Timeframe
+  /** epoch seconds, inclusive; same window as the chart */
+  start?: number
+  end?: number
+  max_bars?: number
+  params?: ParamMap
+  capital?: number
+  contracts?: number
+  commission_per_contract?: number
+  slippage_ticks?: number
+  tick_size?: number
+  point_value?: number
+  force_close_on_roll?: boolean
+  /** epoch seconds of contract rolls; default: the dataset's roll info */
+  roll_times?: number[]
+  hedging?: boolean
+  exclusive_orders?: boolean
 }
 
 // ---- app-level ----
@@ -202,6 +292,12 @@ export interface AppSettings {
   scriptParams: Record<string, ParamMap>
   /** a single indicator run is killed (worker restarted) after this many seconds */
   indicatorTimeoutSec: number
+  /** a backtest is killed (worker restarted) after this many seconds */
+  backtestTimeoutSec: number
+  /** active strategy script (default: <repo>/strategies/ema_cross.py, filled in by main) */
+  activeStrategyPath: string | null
+  /** strategy parameter overrides, per strategy path */
+  strategyParams: Record<string, ParamMap>
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -214,7 +310,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pythonPath: null,
   activeScriptPath: null,
   scriptParams: {},
-  indicatorTimeoutSec: 30
+  indicatorTimeoutSec: 30,
+  backtestTimeoutSec: 120,
+  activeStrategyPath: null,
+  strategyParams: {}
 }
 
 /** Mirrors `python -m workshop.cli info` output. */

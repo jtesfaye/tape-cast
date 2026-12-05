@@ -1,9 +1,13 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import type {
+  BacktestConfig,
+  BacktestResultPayload,
   IndicatorOutputPayload,
   Result,
+  RunBacktestRequest,
   RunIndicatorRequest,
   ScriptDescription,
   WorkshopErrorCode
@@ -18,6 +22,8 @@ export interface IndicatorWorkerOptions {
   getPythonPath: () => string | null
   /** per-run timeout (settings: indicatorTimeoutSec) */
   getTimeoutMs: () => number
+  /** per-backtest timeout (settings: backtestTimeoutSec); default 4x the indicator timeout */
+  getBacktestTimeoutMs?: () => number
   /** a superseded run that has not finished after this long gets its worker killed + restarted */
   supersedeKillMs?: number
   /** bound on Python start-up (until the worker says "ready"); default 60 s */
@@ -26,7 +32,7 @@ export interface IndicatorWorkerOptions {
   log?: (msg: string) => void
 }
 
-type Op = 'run' | 'describe'
+type Op = 'run' | 'describe' | 'backtest'
 
 interface Task {
   id: number
@@ -117,6 +123,55 @@ export class IndicatorWorkerClient {
     })
   }
 
+  /**
+   * Run a backtest on the worker (bars come from the same in-memory cache as indicator runs). `{configPath}` reads
+   * the JSON config like `workshop.cli backtest run --config` does (relative strategy/source paths resolve next to
+   * the file); `{config}` takes it as is. Strategy errors, timeouts and worker crashes resolve with `meta.error`
+   * and an empty result; only config/runner failures are `ok:false`.
+   */
+  async backtest(req: RunBacktestRequest): Promise<Result<BacktestResultPayload>> {
+    let config: BacktestConfig
+    if ('configPath' in req) {
+      try {
+        const raw = JSON.parse(await readFile(req.configPath, 'utf8')) as BacktestConfig
+        const base = dirname(req.configPath)
+        const next = (p: unknown): unknown => (typeof p === 'string' && !isAbsolute(p) && existsSync(join(base, p)) ? join(base, p) : p)
+        config = { ...raw, strategy: next(raw.strategy) as string, source: next(raw.source) as string }
+      } catch (e) {
+        const missing = (e as NodeJS.ErrnoException).code === 'ENOENT'
+        return {
+          ok: false,
+          error: {
+            code: missing ? 'SCRIPT_NOT_FOUND' : 'UNKNOWN',
+            message: missing ? `Backtest config not found: ${req.configPath}` : `Could not read the backtest config: ${(e as Error).message}`
+          }
+        }
+      }
+    } else {
+      config = req.config
+    }
+    if (typeof config?.strategy !== 'string' || typeof config?.source !== 'string') {
+      return { ok: false, error: { code: 'UNKNOWN', message: 'Backtest config needs "strategy" and "source" paths' } }
+    }
+    const pre = this.precheck(config.strategy, config.source)
+    if (pre) return pre
+    const body = { config: { ...config, max_bars: config.max_bars ?? DEFAULT_MAX_BARS } }
+    return this.submit('backtest', config.strategy, body).then((o): Result<BacktestResultPayload> => {
+      switch (o.kind) {
+        case 'response':
+          return o.ok ? { ok: true, data: o.result as BacktestResultPayload } : failure(o.error)
+        case 'timeout':
+          return backtestErrorPayload(config.strategy, `Timed out after ${o.seconds}s: the backtest did not finish, so it was stopped and the worker restarted.`)
+        case 'crash':
+          return backtestErrorPayload(config.strategy, crashMessage(o).replace('indicator worker', 'worker').replace('the script', 'the strategy'))
+        case 'superseded':
+          return { ok: false, error: { code: 'ABORTED', message: 'Superseded by a newer backtest' } }
+        case 'spawn-failed':
+          return { ok: false, error: { code: 'SPAWN_FAILED', message: o.message } }
+      }
+    })
+  }
+
   describe(scriptPath: string): Promise<Result<ScriptDescription>> {
     const pre = this.precheck(scriptPath, null)
     if (pre) return Promise.resolve(pre as Result<ScriptDescription>)
@@ -195,16 +250,16 @@ export class IndicatorWorkerClient {
           resolve(o)
         }
       }
-      if (op === 'run') {
-        // newer run replaces anything that has not started yet ...
+      if (op === 'run' || op === 'backtest') {
+        // a newer run (of the same kind) replaces anything that has not started yet ...
         this.queue = this.queue.filter((q) => {
-          if (q.op !== 'run') return true
+          if (q.op !== op) return true
           q.settle({ kind: 'superseded' })
           return false
         })
         // ... and an executing run is told to finish whenever it can (result dropped), with a kill deadline
         const cur = this.current
-        if (cur && cur.op === 'run' && !cur.superseded) {
+        if (cur && cur.op === op && !cur.superseded) {
           cur.superseded = true
           cur.settle({ kind: 'superseded' })
           const ms = this.opts.supersedeKillMs ?? 2000
@@ -251,7 +306,9 @@ export class IndicatorWorkerClient {
 
   private armTimer(task: Task): void {
     if (task.timer) clearTimeout(task.timer)
-    const timeoutMs = Math.max(1000, this.opts.getTimeoutMs())
+    const configured =
+      task.op === 'backtest' ? (this.opts.getBacktestTimeoutMs?.() ?? this.opts.getTimeoutMs() * 4) : this.opts.getTimeoutMs()
+    const timeoutMs = Math.max(1000, configured)
     const ms = this.ready ? timeoutMs : Math.max(timeoutMs, this.opts.startTimeoutMs ?? START_TIMEOUT_MS)
     task.timer = setTimeout(() => this.onTimeout(task, Math.round(ms / 1000)), ms)
   }
@@ -380,6 +437,19 @@ function crashMessage(o: { code: number | null; signal: NodeJS.Signals | null; s
     `It will be restarted on the next run. A script that calls os._exit(), crashes native code or runs out of memory does this.` +
     (tail ? `\n\n${tail}` : '')
   )
+}
+
+/** Backtest error payload (strategy failed / timed out / worker died): empty result, traceback in meta.error. */
+function backtestErrorPayload(strategyPath: string, message: string): Result<BacktestResultPayload> {
+  return {
+    ok: true,
+    data: {
+      summary: { net_pnl: 0, win_rate: 0, profit_factor: null, max_drawdown: 0, total_trades: 0 },
+      equity_curve: [],
+      trades: [],
+      meta: { strategy: null, script_name: basename(strategyPath), error: message }
+    }
+  }
 }
 
 /** Error payload in the same shape as a script error, so the UI shows it like one. */

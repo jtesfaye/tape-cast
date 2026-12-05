@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  BacktestResultPayload,
   CompactBar,
   DatasetInfo,
   IndicatorOutputPayload,
@@ -8,6 +9,7 @@ import type {
   LoadProgress,
   PickKind,
   Result,
+  RunBacktestRequest,
   RunIndicatorRequest,
   ScriptEntry,
   RuntimeFlags,
@@ -33,6 +35,7 @@ export const IPC = {
   readScriptText: 'workspace:readScriptText',
   listScripts: 'workspace:listScripts',
   writeClipboard: 'workspace:writeClipboard',
+  runBacktest: 'workspace:runBacktest',
   /** main -> renderer events */
   loadProgress: 'workspace:loadProgress',
   scriptChanged: 'workspace:scriptChanged'
@@ -82,4 +85,5 @@ export interface WorkshopBridge {
   readScriptText(scriptPath: string): Promise<Result<string>>
   listScripts(): Promise<ScriptEntry[]>
   writeClipboard(text: string): Promise<void>
+  runBacktest(req: RunBacktestRequest): Promise<Result<BacktestResultPayload>>
 }

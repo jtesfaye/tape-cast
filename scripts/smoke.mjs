@@ -35,7 +35,8 @@ const PASSES = [
       /^SMOKE_OVERLAY_OK script=fvg zones=.* painted=[1-9]\d*/m,
       /^SMOKE_VIEWPORT_OK /m,
       /^SMOKE_TOAST_OK /m,
-      /^SMOKE_TOAST_CLEARED /m
+      /^SMOKE_TOAST_CLEARED /m,
+      /^SMOKE_BACKTEST_OK strategy=ema_cross\.py trades=[1-9]\d* net_pnl=-?\d+\.\d\d equity_points=\d+ ms=\d+ via=button\+keyboard$/m
     ]
   },
   {

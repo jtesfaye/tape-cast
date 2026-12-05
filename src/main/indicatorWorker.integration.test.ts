@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { IndicatorWorkerClient } from './indicatorWorker'
-import type { IndicatorOutputPayload, Result } from '../shared/types'
+import type { BacktestResultPayload, IndicatorOutputPayload, Result } from '../shared/types'
 
 const repoRoot = resolve(__dirname, '../..')
 const hasPython = existsSync(join(repoRoot, '.venv', 'bin', 'python'))
@@ -179,4 +179,48 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     expect((await third).ok).toBe(false)
     expect(payload(await fourth).meta.params).toMatchObject({ length: 6 })
   }, 150_000)
+
+  describe('backtest op', () => {
+    const emaCross = join(repoRoot, 'strategies', 'ema_cross.py')
+    const bt = (r: Result<BacktestResultPayload>): BacktestResultPayload => {
+      if (!r.ok) throw new Error(`expected ok, got ${JSON.stringify(r.error)}`)
+      return r.data
+    }
+
+    it('runs a strategy from a config object on the shared worker and reports USD economics', async () => {
+      client = mk()
+      const a = bt(await client.backtest({
+        config: { strategy: emaCross, source: csv, timeframe: '1m', params: { fast: 3, slow: 8 } }
+      }))
+      expect(a.meta?.error).toBeNull()
+      expect(a.summary.total_trades).toBe(a.trades.length)
+      expect(a.trades.length).toBeGreaterThan(0)
+      expect(a.trades[0].id).toBe('T-001')
+      const net = a.trades.reduce((acc, t) => acc + t.pnl, 0)
+      expect(a.summary.net_pnl).toBeCloseTo(net, 6)
+      const lastEq = a.equity_curve[a.equity_curve.length - 1].value
+      expect(lastEq).toBeCloseTo(50_000 + net, 4)
+      // second run reuses the bar cache (no load), same worker
+      const b = bt(await client.backtest({
+        config: { strategy: emaCross, source: csv, timeframe: '1m', params: { fast: 3, slow: 8 } }
+      }))
+      expect(b.meta?.load_ms).toBe(0)
+      expect(b.summary).toEqual(a.summary)
+      expect(client.starts).toBe(1)
+    }, 150_000)
+
+    it('runs from a config file (paths relative to it) and a strategy error is a payload, not a rejection', async () => {
+      client = mk()
+      const bad = writeScript('bad_strategy.py', 'raise ValueError("boom")\n')
+      const cfg = join(dir, 'bt.json')
+      writeFileSync(cfg, JSON.stringify({ strategy: 'bad_strategy.py', source: 'my data.csv', timeframe: '1m' }))
+      const r = bt(await client.backtest({ configPath: cfg }))
+      expect(bad).toContain('bad_strategy.py')
+      expect(r.meta?.error).toContain('ValueError: boom')
+      expect(r.trades).toEqual([])
+      writeFileSync(cfg, JSON.stringify({ strategy: emaCross, source: 'my data.csv', timeframe: '1m' }))
+      expect(bt(await client.backtest({ configPath: cfg })).meta?.error).toBeNull()
+      expect(client.starts).toBe(1)
+    }, 150_000)
+  })
 })

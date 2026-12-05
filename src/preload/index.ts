@@ -28,7 +28,8 @@ const bridge: WorkshopBridge = {
   pickScript: () => ipcRenderer.invoke(IPC.pickScript),
   readScriptText: (scriptPath) => ipcRenderer.invoke(IPC.readScriptText, scriptPath),
   listScripts: () => ipcRenderer.invoke(IPC.listScripts),
-  writeClipboard: (text) => ipcRenderer.invoke(IPC.writeClipboard, text)
+  writeClipboard: (text) => ipcRenderer.invoke(IPC.writeClipboard, text),
+  runBacktest: (req) => ipcRenderer.invoke(IPC.runBacktest, req)
 }
 
 contextBridge.exposeInMainWorld('workshopBridge', bridge)

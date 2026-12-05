@@ -37,6 +37,7 @@ function makeBridge(over: Partial<WorkshopBridge> = {}): WorkshopBridge {
     readScriptText: vi.fn(),
     listScripts: vi.fn(),
     writeClipboard: vi.fn(),
+    runBacktest: vi.fn(),
     ...over
   } as WorkshopBridge
 }
@@ -119,9 +120,26 @@ describe('ElectronWorkspaceService', () => {
     expect(bridge.onLoadProgress).toHaveBeenCalledWith(cb)
   })
 
-  it('runBacktest is still a Phase 3 stub', () => {
-    setBridge(makeBridge())
-    expect(() => new ElectronWorkspaceService().runBacktest('c')).toThrow(/Phase 3/)
+  it('runBacktest sends the config path; runBacktestConfig sends the config object', async () => {
+    const payload = { summary: {}, equity_curve: [], trades: [] }
+    const runBacktest = vi.fn().mockResolvedValue({ ok: true, data: payload })
+    setBridge(makeBridge({ runBacktest }))
+    const svc = new ElectronWorkspaceService()
+    expect(await svc.runBacktest('/c.json')).toBe(payload)
+    expect(runBacktest).toHaveBeenLastCalledWith({ configPath: '/c.json' })
+    const config = { strategy: '/s.py', source: '/d', timeframe: '5m' as const }
+    expect(await svc.runBacktestConfig(config)).toBe(payload)
+    expect(runBacktest).toHaveBeenLastCalledWith({ config })
+  })
+
+  it('runBacktest maps runner failures to WorkspaceError', async () => {
+    const runBacktest = vi.fn().mockResolvedValue({ ok: false, error: { code: 'PYTHON_FAILED', message: 'slow', detail: 'd' } })
+    setBridge(makeBridge({ runBacktest }))
+    await expect(new ElectronWorkspaceService().runBacktest('/c.json')).rejects.toMatchObject({
+      name: 'WorkspaceError',
+      code: 'PYTHON_FAILED',
+      detail: 'd'
+    })
   })
 
   describe('indicator scripts', () => {

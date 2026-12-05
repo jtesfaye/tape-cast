@@ -8,6 +8,7 @@ import type {
   LoadOptions,
   PickKind,
   Result,
+  RunBacktestRequest,
   RunIndicatorRequest,
   ScriptEntry,
   SmokePass,
@@ -35,7 +36,7 @@ if (SMOKE) {
 
 let mainWindow: BrowserWindow | null = null
 const repoRoot = app.getAppPath() // `electron .` -> repo root
-const settings = new SettingsStore(true, join(repoRoot, 'indicators', 'ema.py'))
+const settings = new SettingsStore(true, join(repoRoot, 'indicators', 'ema.py'), join(repoRoot, 'strategies', 'ema_cross.py'))
 const IS_DEV = Boolean(process.env.VITE_DEV_SERVER_URL)
 
 const watcher = new ScriptWatcher((m) => mainWindow?.webContents.send(IPC.scriptChanged, m))
@@ -51,6 +52,7 @@ const indicatorWorker = new IndicatorWorkerClient({
   repoRoot,
   getPythonPath: () => settings.get().pythonPath,
   getTimeoutMs: () => settings.get().indicatorTimeoutSec * 1000,
+  getBacktestTimeoutMs: () => settings.get().backtestTimeoutSec * 1000,
   log: (m) => console.log(m)
 })
 
@@ -117,6 +119,7 @@ function registerIpc(): void {
   // ---- indicator scripts ----
   ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => indicatorWorker.run(req))
   ipcMain.handle(IPC.describeScript, (_e, path: string) => indicatorWorker.describe(path))
+  ipcMain.handle(IPC.runBacktest, (_e, req: RunBacktestRequest) => indicatorWorker.backtest(req))
   ipcMain.handle(IPC.watchScript, async (_e, path: string): Promise<Result<{ watchId: string }>> => {
     try {
       return { ok: true, data: { watchId: await watcher.watch(path) } }

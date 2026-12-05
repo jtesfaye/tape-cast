@@ -80,7 +80,8 @@ export class ElectronWorkspaceService implements WorkspaceService {
     return unsubscribe
   }
 
-  runBacktest: WorkspaceService['runBacktest'] = () => {
-    throw new WorkspaceError('NOT_IMPLEMENTED', 'Not implemented (Phase 3)')
-  }
+  runBacktest: WorkspaceService['runBacktest'] = async (configPath) =>
+    unwrap(await this.bridge.runBacktest({ configPath }))
+  runBacktestConfig: WorkspaceService['runBacktestConfig'] = async (config) =>
+    unwrap(await this.bridge.runBacktest({ config }))
 }

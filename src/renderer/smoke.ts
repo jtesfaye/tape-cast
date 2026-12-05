@@ -2,6 +2,7 @@ import { DEFAULT_DATASET_PATH, type SmokePass, type Timeframe } from '@shared/ty
 import { workspace } from './services'
 import { useAppStore } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
+import { useBacktestStore } from './store/useBacktestStore'
 import { statusText } from './lib/scriptStatus'
 import { useOverlayStore } from './store/useOverlayStore'
 import { getChartHandle, getOverlayStats } from './chart/chartHandle'
@@ -269,6 +270,31 @@ async function passMain(): Promise<void> {
   await perfSave(scripts.ema, 'perf_ema.py', PERF_GUARD_MS)
   await assertViewport('5m-after-perf-reloads')
   await overlayChecks(scripts)
+  await backtestCheck()
+}
+
+/** Run Backtest wiring: top-bar button and Cmd+Enter both run the active strategy on the chart's window. */
+async function backtestCheck(): Promise<void> {
+  const bt = useBacktestStore
+  await bt.getState().init()
+  if (!bt.getState().strategyPath) throw new SmokeFail('backtest: no active strategy path in settings')
+  const button = byTestId<HTMLButtonElement>('run-backtest')
+  if (!button) throw new SmokeFail('backtest: Run Backtest button missing')
+  const seq0 = bt.getState().runSeq
+  button.click()
+  await waitFor('backtest (button) finished', () => bt.getState().runSeq === seq0 + 1 && bt.getState().status.kind !== 'running', 120_000)
+  let st = bt.getState().status
+  if (st.kind !== 'done') throw new SmokeFail(`backtest (button): ${st.kind === 'error' ? st.message : st.kind}`)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }))
+  await waitFor('backtest (Cmd+Enter) finished', () => bt.getState().runSeq === seq0 + 2 && bt.getState().status.kind !== 'running', 120_000)
+  st = bt.getState().status
+  const r = bt.getState().result
+  if (st.kind !== 'done' || !r) throw new SmokeFail(`backtest (Cmd+Enter): ${st.kind === 'error' ? st.message : st.kind}`)
+  if (r.summary.total_trades !== r.trades.length) throw new SmokeFail('backtest: summary.total_trades != trades.length')
+  await workspace.reportSmoke(
+    `SMOKE_BACKTEST_OK strategy=${r.meta?.script_name} trades=${r.summary.total_trades} net_pnl=${r.summary.net_pnl.toFixed(2)} ` +
+      `equity_points=${r.equity_curve.length} ms=${st.ms} via=button+keyboard`
+  )
 }
 
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))

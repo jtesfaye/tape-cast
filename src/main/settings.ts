@@ -24,8 +24,17 @@ function sanitizeScriptParams(raw: unknown): AppSettings['scriptParams'] {
 }
 
 /** Merge stored values over defaults, discarding anything invalid. */
-export function sanitize(raw: Partial<AppSettings>, defaultScriptPath: string | null = null): AppSettings {
-  const s: AppSettings = { ...DEFAULT_SETTINGS, activeScriptPath: defaultScriptPath }
+export function sanitize(
+  raw: Partial<AppSettings>,
+  defaultScriptPath: string | null = null,
+  defaultStrategyPath: string | null = null
+): AppSettings {
+  const s: AppSettings = { ...DEFAULT_SETTINGS, activeScriptPath: defaultScriptPath, activeStrategyPath: defaultStrategyPath }
+  if (typeof raw.activeStrategyPath === 'string' && raw.activeStrategyPath) s.activeStrategyPath = raw.activeStrategyPath
+  s.strategyParams = sanitizeScriptParams(raw.strategyParams)
+  if (typeof raw.backtestTimeoutSec === 'number' && raw.backtestTimeoutSec >= 1 && raw.backtestTimeoutSec <= 7200) {
+    s.backtestTimeoutSec = Math.round(raw.backtestTimeoutSec)
+  }
   if (typeof raw.activeScriptPath === 'string' && raw.activeScriptPath) s.activeScriptPath = raw.activeScriptPath
   s.scriptParams = sanitizeScriptParams(raw.scriptParams)
   if (typeof raw.indicatorTimeoutSec === 'number' && raw.indicatorTimeoutSec >= 1 && raw.indicatorTimeoutSec <= 3600) {
@@ -46,7 +55,8 @@ export class SettingsStore {
 
   constructor(
     private persist: boolean = true,
-    private defaultScriptPath: string | null = null
+    private defaultScriptPath: string | null = null,
+    private defaultStrategyPath: string | null = null
   ) {}
 
   get(): AppSettings {
@@ -57,12 +67,12 @@ export class SettingsStore {
     } catch {
       // corrupt file -> defaults
     }
-    this.cache = sanitize(raw, this.defaultScriptPath)
+    this.cache = sanitize(raw, this.defaultScriptPath, this.defaultStrategyPath)
     return this.cache
   }
 
   set(patch: Partial<AppSettings>): AppSettings {
-    this.cache = sanitize({ ...this.get(), ...patch }, this.defaultScriptPath)
+    this.cache = sanitize({ ...this.get(), ...patch }, this.defaultScriptPath, this.defaultStrategyPath)
     if (this.persist) {
       try {
         writeFileSync(file(), JSON.stringify(this.cache, null, 2))

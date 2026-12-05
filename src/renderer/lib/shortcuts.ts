@@ -14,8 +14,14 @@ export function isRunIndicatorShortcut(e: KeyLike): boolean {
   return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r'
 }
 
+/** Cmd+Enter (macOS) / Ctrl+Enter (others), without Shift/Alt. */
+export function isRunBacktestShortcut(e: KeyLike): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === 'Enter'
+}
+
 export interface ShortcutActions {
   runIndicator: () => void
+  runBacktest?: () => void
 }
 
 /**
@@ -26,6 +32,11 @@ export function handleGlobalShortcut(e: KeyLike, actions: ShortcutActions): bool
   if (isRunIndicatorShortcut(e)) {
     e.preventDefault()
     if (!e.repeat) actions.runIndicator()
+    return true
+  }
+  if (isRunBacktestShortcut(e)) {
+    e.preventDefault()
+    if (!e.repeat) actions.runBacktest?.()
     return true
   }
   return false
