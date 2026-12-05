@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { TRADE_LAYER_KEY, type TradeItem, type TradeRenderOptions } from './tradeModel'
 import type { Group, LevelItem, LineLayer, OverlayModel, ZoneItem, MarkerItem } from './overlayModel'
 import {
   ERROR_DIM, OverlayLayers, preserveViewport, SUB_STRETCH, MAIN_STRETCH,
@@ -374,5 +375,71 @@ describe('legend styles (renderer-only: visibility + opacity)', () => {
     expect((candles.attachPrimitive.mock.calls[0][0] as { currentStyle: { opacity: number } }).currentStyle.opacity).toBe(ERROR_DIM)
     layers.restyle(lookup(), 1)
     expect(chart._series[0].options.color).toBe('#3b82f6')
+  })
+})
+
+// ---------------------------------------------------------------- backtest trades
+const tItem = (id: string, entry: number, exit: number, win = true): TradeItem => ({
+  id, side: 'LONG', entryPos: 5, exitPos: 8, entryTime: entry, exitTime: exit, entryPrice: 100, exitPrice: 110,
+  stopLoss: 95, takeProfit: 112, pnl: win ? 100 : -50, win
+})
+const tOpts: TradeRenderOptions = { winColor: '#00ff00', lossColor: '#ff0000', showBoxes: true, selectedId: null }
+
+describe('trade overlay', () => {
+  it('attaches ONE primitive for all trades, never fits the content and preserves the viewport', () => {
+    const { chart, candles, layers } = setup({ from: 100, to: 200 }, { shiftOnData: 4 })
+    layers.setTrades([tItem('T-1', 1000, 1300), tItem('T-2', 1600, 1900, false)], tOpts, lookup())
+    expect(candles.attachPrimitive).toHaveBeenCalledTimes(1)
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    expect(candles.attachPrimitive).toHaveBeenCalledTimes(1) // reused
+    expect(chart.ts.fitContent).not.toHaveBeenCalled()
+    expect(chart.ts.getVisibleLogicalRange()).toEqual({ from: 100, to: 200 })
+  })
+
+  it('merges entry/exit markers with the indicator markers into ONE time-sorted set', () => {
+    const { layers, markers } = setup()
+    layers.apply(model({ markers: [markerGroup('BSL Sweep', [1150, 1700])] }), lookup())
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    const last = markers[markers.length - 1]
+    expect(last.map((m) => m.time)).toEqual([1000, 1150, 1300, 1700])
+    expect(last.filter((m) => m.shape === 'arrowUp' || m.shape === 'square')).toHaveLength(2)
+    expect(last.filter((m) => m.text === 'BSL Sweep')).toHaveLength(2)
+  })
+
+  it('an indicator re-apply keeps the trade markers (and vice versa)', () => {
+    const { layers, markers } = setup()
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    layers.apply(model({ markers: [markerGroup('X', [1100])] }), lookup())
+    expect(markers[markers.length - 1].map((m) => m.time)).toEqual([1000, 1100, 1300])
+  })
+
+  it('the legend eye hides trade markers and the primitive; opacity scales the colours; the error dim is separate', () => {
+    const { layers, markers } = setup()
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    layers.restyle(lookup({ [TRADE_LAYER_KEY]: { visible: false, opacity: 1 } }))
+    expect(markers[markers.length - 1]).toEqual([])
+    layers.restyle(lookup({ [TRADE_LAYER_KEY]: { visible: true, opacity: 0.5 } }))
+    expect(markers[markers.length - 1][0].color).toBe('rgba(0, 255, 0, 0.5)')
+    layers.restyle(lookup(), 1, ERROR_DIM) // the last backtest failed: trades dim, indicator overlays do not
+    expect(markers[markers.length - 1][0].color).toBe(`rgba(0, 255, 0, ${ERROR_DIM})`)
+  })
+
+  it('selection / colour changes update markers without touching the viewport', () => {
+    const { chart, layers, markers } = setup()
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    chart.ts.setVisibleLogicalRange.mockClear()
+    layers.setTradeOptions({ ...tOpts, selectedId: 'T-1', winColor: '#0000ff' })
+    const last = markers[markers.length - 1]
+    expect(last[0]).toMatchObject({ text: 'T-1', color: '#0000ff' })
+    expect(chart.ts.setVisibleLogicalRange).not.toHaveBeenCalled()
+  })
+
+  it('empty trades clear the markers; dispose detaches the primitive', () => {
+    const { candles, layers, markers } = setup()
+    layers.setTrades([tItem('T-1', 1000, 1300)], tOpts, lookup())
+    layers.setTrades([], tOpts, lookup())
+    expect(markers[markers.length - 1]).toEqual([])
+    layers.dispose()
+    expect(candles.detachPrimitive).toHaveBeenCalledTimes(1)
   })
 })

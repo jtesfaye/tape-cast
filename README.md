@@ -40,7 +40,7 @@ If the volume isn't mounted the app shows a non-blocking message; use **Open fil
 **Open folder…** (a Databento dir) in the dataset menu instead.
 
 ### Smoke test (`npm run smoke`)
-Builds, then launches the app four times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
+Builds, then launches the app five times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
 1. **main** – loads the default dataset at 5m then 1h through the normal renderer → service → Python path, checks the
    48px top bar isn't clipped/wrapped and that the Auto-Reload label reads exactly "Auto-Reload", prints
    `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
@@ -50,8 +50,17 @@ Builds, then launches the app four times with `WORKSHOP_SMOKE=1` (each with a ha
    (`SMOKE_PARAMS_OK`), a real file save with detection latency, round trip and an unchanged viewport
    (`SMOKE_WATCH_OK`), then a syntax error: status, toast, highlighted line, clipboard content (`SMOKE_CLIPBOARD_OK`,
    `SMOKE_ERR_OK`) and recovery (`SMOKE_ERR_RECOVERED`). Screenshots: `…-smoke-indicators.png`, `…-smoke-error.png`.
-3. **persist-set** – sets theme=light and timeframe=15m through the store.
-4. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
+3. **backtest** – a temp copy of `strategies/ema_cross.py` on the 5m default window. The real **Run Backtest** button:
+   Tab B opens by itself, the viewport is unchanged, trades (connectors + SL/TP boxes) are really painted
+   (`SMOKE_BT_OK trades= net_pnl= win_rate= pf= max_dd= exec_ms= total_ms= painted_trades= range_unchanged=1`); a trade-log
+   row near the middle of the log (not rendered until scrolled to, and off-screen on the chart) is clicked and the chart
+   scrolls so the trade is centred with the SAME zoom (`SMOKE_BT_JUMP_OK trade= visible_before= visible_after= centered=1`);
+   Down arrow steps to the next trade (`SMOKE_BT_NAV_OK`); a syntax error saved into the strategy shows the toast, the
+   banner and the highlighted source line while the last trades stay (`SMOKE_BT_ERR_OK`); the fix and one more plain save
+   re-run by themselves with the viewport unchanged (`SMOKE_BT_ERR_RECOVERED`, `SMOKE_BT_WATCH_OK`). Screenshots:
+   `…-smoke-backtest.png` (Tab B: cards + equity + log), `…-smoke-tradelog.png` (selected trade), `…-smoke-backtest-error.png`.
+4. **persist-set** – sets theme=light and timeframe=15m through the store.
+5. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
 
 The smoke `userData` folder is reset before and after. `npm run smoke -- --size=1024x720` exercises a narrow window.
 
@@ -248,7 +257,7 @@ on the live chart (`src/renderer/chart/`):
   zones actually painted (fvg), the viewport after every timeframe switch and after a save, and the break → toast →
   fix → toast-cleared cycle.
 
-## Backtesting (Phase 3.1)
+## Backtesting (Phase 3)
 
 Strategies live in `strategies/*.py` and run on [Backtesting.py](https://kernc.github.io/backtesting.py/) 0.6.6
 (pinned in `python/pyproject.toml`). The contract, config file and examples (`ema_cross`, `fvg_retest`,
@@ -257,11 +266,37 @@ Strategies live in `strategies/*.py` and run on [Backtesting.py](https://kernc.g
 ```
 .venv/bin/python -m workshop.cli backtest run --config backtest_config.json
 ```
-In the app: **Run Backtest** in the top bar or **Cmd/Ctrl+Enter** runs the active strategy
-(`settings.activeStrategyPath`, default `strategies/ema_cross.py`) on exactly the bars on the chart. The host API is
-`WorkspaceService.runBacktest(configPath)` (config file) and `runBacktestConfig(config)` (built from the current
-state); both go through the persistent Python worker (`backtest` op), so the bar cache is shared with indicator runs.
-`useBacktestStore` holds status + last result. Rendering the results (drawer tab, trade overlays) is Phase 3.2.
+
+### Using it in the app (pick, run, inspect, edit)
+1. **Pick a strategy.** Drawer → tab **Backtest Results** → sub-tab **Strategy & Params**: the picker lists
+   `strategies/*.py`; **Open…** takes any `.py`. The choice and each strategy's parameter overrides are persisted
+   (`settings.activeStrategyPath`, `settings.strategyParams`). The params panel is generated from the strategy's `PARAMS`
+   exactly like the indicator one; editing a value re-runs (debounced) when **Auto-Reload** is on.
+2. **Run.** **Run Backtest** (top bar or the drawer) or **Cmd/Ctrl+Enter**. It runs on exactly the bars on the chart
+   (same timeframe / window) through the persistent worker. The status pill reads `Idle`, `Running…`, `Done 195ms` or
+   `Error`. Tab B opens by itself after a manual run. The chart viewport never moves (no `fitContent`, same viewport
+   preservation as indicators).
+3. **Inspect.**
+   - *Chart*: one **Backtest Trades** group in the floating legend (eye + opacity). Entry arrows (LONG ▲ below the bar,
+     SHORT ▼ above) and exit squares go through the same marker set as indicator markers (merged and time-sorted); a
+     dashed entry → exit connector is coloured by P/L; optional translucent **SL/TP risk-reward boxes** span entry → exit.
+     Win/loss colours and the box toggle are in the drawer ("On chart") and persisted in the settings
+     (`tradeWinColor`, `tradeLossColor`, `showTradeBoxes`). Trades are snapped to the active timeframe, so they stay
+     correct after a timeframe switch (the result still belongs to the timeframe it ran on; re-run to refresh).
+   - *Cards*: Net PnL, Win Rate, Profit Factor, Max Drawdown, Total Trades, plus avg trade, expectancy, Sharpe, exposure,
+     commissions, slippage … and a run-info block (strategy + params, timeframe/window/bars, contracts, commission,
+     slippage, runtime). Equity curve with the running drawdown shaded.
+   - *Trade log*: sortable (click a header), sticky header, virtualised (only visible rows are in the DOM), coloured P&L,
+     tags. **Click a row** (or press **↑/↓**): the chart scrolls smoothly so the trade is centred **keeping the current
+     zoom** and the trade is highlighted (outline + labelled markers, details under the table).
+4. **Edit loop.** The strategy file is watched (independently of the indicator script). Saving it re-runs the backtest
+   after a short debounce when Auto-Reload is on, with the viewport unchanged. A syntax/runtime error shows the toast
+   (**Copy Traceback for Agent**), a banner in the results and the failing line highlighted in the source view, while the
+   last good trades stay on the chart dimmed.
+
+The host API is `WorkspaceService.runBacktest(configPath)` (config file) and `runBacktestConfig(config)` (built from the
+current state); `listScripts('strategies')`, `pickScript('strategies')` and `watchScript(path, cb, 'strategy')` back the
+picker and the live loop. `useBacktestStore` holds status, result, selection and settings.
 
 - **License note.** Backtesting.py is **AGPL-3.0**. This project only imports it as a library inside a local desktop app;
   if you distribute or host a modified combination, check the AGPL obligations. We never call `bt.plot()` and never
@@ -276,5 +311,11 @@ state); both go through the persistent Python worker (`backtest` op), so the bar
 - **Errors** (bad strategy, exception, timeout, worker crash) resolve with `meta.error` (traceback) and an empty result;
   `backtestTimeoutSec` (settings, default 120) bounds a run.
 
-## Next
-- Phase 3.2: Backtest Results drawer tab, equity chart, trade list and trade overlays on the chart.
+### Deviations / notes
+- The drawer is 384 px wide (was 320) so the trade log fits; it keeps that width on both tabs, so switching tabs does not
+  resize the chart.
+- A save during a run queues exactly one more run (the newest state wins); a button press during a run is ignored.
+- Changing the timeframe does not re-run the backtest automatically (it can be heavy); the old trades are re-snapped.
+- Only the first drawer tab keeps the original "Script & Parameters" naming; the second tab hosts Results and the strategy's
+  own params/source as a sub-tab (the spec's Tab B only lists results, run info and the log).
+- The equity chart is a second lightweight-charts instance; `fitContent()` is used only there, never on the main chart.

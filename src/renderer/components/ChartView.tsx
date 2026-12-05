@@ -21,6 +21,8 @@ import { ERROR_DIM, OverlayLayers, type ChartLike, type SeriesLike } from '../ch
 import { setChartHandle, setOverlayStatsSource } from '../chart/chartHandle'
 import { styleLookup, useOverlayStore } from '../store/useOverlayStore'
 import { useScriptStore } from '../store/useScriptStore'
+import { useBacktestStore } from '../store/useBacktestStore'
+import { buildTradeItems, TRADE_LAYER_KEY, TRADE_LAYER_LABEL, type TradeRenderOptions } from '../chart/tradeModel'
 
 function volumeData(bars: OHLCV[], c: ChartColors) {
   return bars.map((b) => ({
@@ -67,6 +69,12 @@ export function ChartView() {
   const output = useScriptStore((s) => s.lastOutput)
   const errored = useScriptStore((s) => s.scriptStatus.kind === 'error')
   const layerStyles = useOverlayStore((s) => s.styles)
+  const btResult = useBacktestStore((s) => s.result)
+  const btErrored = useBacktestStore((s) => s.status.kind === 'error')
+  const selectedId = useBacktestStore((s) => s.selectedId)
+  const winColor = useBacktestStore((s) => s.tradeWinColor)
+  const lossColor = useBacktestStore((s) => s.tradeLossColor)
+  const showBoxes = useBacktestStore((s) => s.showTradeBoxes)
 
   // create once
   useEffect(() => {
@@ -94,7 +102,7 @@ export function ChartView() {
     volRef.current = vol
     layersRef.current = new OverlayLayers(chart as unknown as ChartLike, candles as unknown as SeriesLike)
     setChartHandle(chart as unknown as ChartLike)
-    setOverlayStatsSource(() => layersRef.current?.drawnCounts() ?? { zones: 0, levels: 0 })
+    setOverlayStatsSource(() => layersRef.current?.drawnCounts() ?? { zones: 0, levels: 0, trades: 0, tradeBoxes: 0 })
     return () => {
       setChartHandle(null)
       setOverlayStatsSource(null)
@@ -190,10 +198,33 @@ export function ChartView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [output, dataSeq])
 
+  // Backtest trades: ONE primitive for all trades + entry/exit markers merged into the marker plugin. Re-snapped to the
+  // bars on screen whenever a result arrives or the bars change (timeframe switch); the viewport is preserved.
+  useEffect(() => {
+    const layers = layersRef.current
+    if (!layers) return
+    const st = useAppStore.getState()
+    const bt = useBacktestStore.getState()
+    const items = btResult ? buildTradeItems(btResult.trades, new BarIndex(st.bars.map((b) => b.time), st.barsTimeframe)) : []
+    useOverlayStore.getState().setTradeLegend(
+      items.length > 0
+        ? [{ key: TRADE_LAYER_KEY, kind: 'trade', label: TRADE_LAYER_LABEL, color: bt.tradeWinColor, count: items.length }]
+        : []
+    )
+    const opts: TradeRenderOptions = { winColor: bt.tradeWinColor, lossColor: bt.tradeLossColor, showBoxes: bt.showTradeBoxes, selectedId: bt.selectedId }
+    layers.setTrades(items, opts, styleLookup(useOverlayStore.getState().styles), bt.status.kind === 'error' ? ERROR_DIM : 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [btResult, dataSeq])
+
+  // Selection / colours / box toggle: no data work, no viewport movement.
+  useEffect(() => {
+    layersRef.current?.setTradeOptions({ winColor, lossColor, showBoxes, selectedId })
+  }, [selectedId, winColor, lossColor, showBoxes])
+
   // Legend toggles / opacity sliders and the error dimming: restyle only, no data work, Python is not involved.
   useEffect(() => {
-    layersRef.current?.restyle(styleLookup(layerStyles), errored ? ERROR_DIM : 1)
-  }, [layerStyles, errored])
+    layersRef.current?.restyle(styleLookup(layerStyles), errored ? ERROR_DIM : 1, btErrored ? ERROR_DIM : 1)
+  }, [layerStyles, errored, btErrored])
 
   return <div ref={host} className="absolute inset-0" />
 }

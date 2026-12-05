@@ -23,7 +23,9 @@ export class ScriptWatcher {
 
   constructor(
     private emit: (m: ScriptChangeMessage) => void,
-    private debounceMs = 50
+    private debounceMs = 50,
+    /** watch ids are `<prefix><n>`: several watchers (indicator + strategy) share one event channel */
+    private idPrefix = 'w'
   ) {}
 
   get watching(): string | null {
@@ -35,7 +37,7 @@ export class ScriptWatcher {
     await this.stop()
     const target = resolve(scriptPath)
     const dir = dirname(target)
-    const id = `w${++this.nextId}`
+    const id = `${this.idPrefix}${++this.nextId}`
     const baseline = await stat(target).then((s) => s.mtimeMs, () => 0)
     this.current = { id, target, seq: 0, lastMtime: baseline }
 

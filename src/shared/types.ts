@@ -298,7 +298,15 @@ export interface AppSettings {
   activeStrategyPath: string | null
   /** strategy parameter overrides, per strategy path */
   strategyParams: Record<string, ParamMap>
+  /** trade overlay colors (theme settings): winning / losing trades */
+  tradeWinColor: string
+  tradeLossColor: string
+  /** draw SL/TP risk-reward boxes on the chart */
+  showTradeBoxes: boolean
 }
+
+export const DEFAULT_TRADE_WIN_COLOR = '#22c55e'
+export const DEFAULT_TRADE_LOSS_COLOR = '#ef4444'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -313,7 +321,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   indicatorTimeoutSec: 30,
   backtestTimeoutSec: 120,
   activeStrategyPath: null,
-  strategyParams: {}
+  strategyParams: {},
+  tradeWinColor: DEFAULT_TRADE_WIN_COLOR,
+  tradeLossColor: DEFAULT_TRADE_LOSS_COLOR,
+  showTradeBoxes: true
 }
 
 /** Mirrors `python -m workshop.cli info` output. */
@@ -386,12 +397,12 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErro
 
 export type PickKind = 'file' | 'folder'
 
-export type SmokePass = 'main' | 'indicators' | 'persist-set' | 'persist-check'
+export type SmokePass = 'main' | 'indicators' | 'backtest' | 'persist-set' | 'persist-check'
 
 export interface RuntimeFlags {
   smoke: boolean
   /** which smoke pass is running (null when not in smoke mode) */
   smokePass: SmokePass | null
   /** smoke mode only: temp copies of ema.py / fvg.py that main rewrites ("saves") for the perf measurement */
-  smokeScripts?: { ema: string; fvg: string; rsi: string; sessions: string; demo: string } | null
+  smokeScripts?: { ema: string; fvg: string; rsi: string; sessions: string; demo: string; strategy: string } | null
 }

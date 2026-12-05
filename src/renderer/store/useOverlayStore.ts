@@ -10,8 +10,11 @@ interface OverlayState {
   styles: Record<string, LayerStyle>
   /** what the legend shows: derived from the overlay model last applied to the chart */
   legend: LegendEntry[]
+  /** the "Backtest Trades" row (empty until a backtest produced trades) */
+  tradeLegend: LegendEntry[]
   collapsed: boolean
   setLegend: (entries: LegendEntry[]) => void
+  setTradeLegend: (entries: LegendEntry[]) => void
   setVisible: (key: string, visible: boolean) => void
   setOpacity: (key: string, opacity: number) => void
   toggleCollapsed: () => void
@@ -21,8 +24,10 @@ interface OverlayState {
 export const useOverlayStore = create<OverlayState>((set) => ({
   styles: {},
   legend: [],
+  tradeLegend: [],
   collapsed: false,
   setLegend: (legend) => set({ legend }),
+  setTradeLegend: (tradeLegend) => set({ tradeLegend }),
   setVisible: (key, visible) =>
     set((s) => ({ styles: { ...s.styles, [key]: { ...(s.styles[key] ?? DEFAULT_LAYER_STYLE), visible } } })),
   setOpacity: (key, opacity) =>

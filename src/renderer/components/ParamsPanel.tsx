@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ParamSpecInfo, ParamValue } from '@shared/types'
 import { useScriptStore } from '../store/useScriptStore'
+import type { ParamMap } from '@shared/types'
 import { effectiveValue, formatNumber, isOverridden, parseNumberInput, stepFor } from '../lib/paramInput'
 
 const inputCls =
@@ -34,9 +35,7 @@ function NumberField({ spec, value, onValue }: { spec: ParamSpecInfo; value: num
   )
 }
 
-function ParamRow({ spec }: { spec: ParamSpecInfo }) {
-  const overrides = useScriptStore((s) => s.paramOverrides)
-  const setParam = useScriptStore((s) => s.setParam)
+function ParamRow({ spec, overrides, setParam }: { spec: ParamSpecInfo; overrides: ParamMap; setParam: (name: string, v: ParamValue) => void }) {
   const value = effectiveValue(spec, overrides)
   const modified = isOverridden(spec, overrides)
   const set = (v: ParamValue) => setParam(spec.name, v)
@@ -120,12 +119,17 @@ function ParamRow({ spec }: { spec: ParamSpecInfo }) {
   )
 }
 
-/** Controls generated from the script's PARAMS; edits are stored per script and re-run the indicator (debounced). */
-export function ParamsPanel() {
-  const schema = useScriptStore((s) => s.paramsSchema)
-  const overrides = useScriptStore((s) => s.paramOverrides)
-  const resetParams = useScriptStore((s) => s.resetParams)
-  const hasScript = useScriptStore((s) => s.activeScriptPath !== null)
+export interface ParamsFormProps {
+  schema: ParamSpecInfo[]
+  overrides: ParamMap
+  setParam: (name: string, v: ParamValue) => void
+  resetParams: () => void
+  hasScript: boolean
+  noun?: string
+}
+
+/** Controls generated from a script's / strategy's PARAMS (shared by the indicator and the strategy panels). */
+export function ParamsForm({ schema, overrides, setParam, resetParams, hasScript, noun = 'script' }: ParamsFormProps) {
   const modifiedCount = schema.filter((p) => isOverridden(p, overrides)).length
 
   return (
@@ -142,16 +146,26 @@ export function ParamsPanel() {
         </button>
       </div>
       {!hasScript ? (
-        <div className="py-2 text-muted">No script selected.</div>
+        <div className="py-2 text-muted">No {noun} selected.</div>
       ) : schema.length === 0 ? (
-        <div className="py-2 text-muted">This script defines no PARAMS.</div>
+        <div className="py-2 text-muted">This {noun} defines no PARAMS.</div>
       ) : (
         <div className="divide-y divide-border/60">
           {schema.map((p) => (
-            <ParamRow key={p.name} spec={p} />
+            <ParamRow key={p.name} spec={p} overrides={overrides} setParam={setParam} />
           ))}
         </div>
       )}
     </div>
   )
+}
+
+/** Indicator parameters: edits are stored per script and re-run the indicator (debounced). */
+export function ParamsPanel() {
+  const schema = useScriptStore((s) => s.paramsSchema)
+  const overrides = useScriptStore((s) => s.paramOverrides)
+  const setParam = useScriptStore((s) => s.setParam)
+  const resetParams = useScriptStore((s) => s.resetParams)
+  const hasScript = useScriptStore((s) => s.activeScriptPath !== null)
+  return <ParamsForm schema={schema} overrides={overrides} setParam={setParam} resetParams={resetParams} hasScript={hasScript} />
 }

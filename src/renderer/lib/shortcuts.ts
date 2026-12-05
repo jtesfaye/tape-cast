@@ -19,6 +19,17 @@ export function isRunBacktestShortcut(e: KeyLike): boolean {
   return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === 'Enter'
 }
 
+/** Up/Down (no modifiers) steps through the trade log; ignored while typing in a form control. Returns -1 / 1 or null. */
+export function tradeNavDelta(e: KeyLike & { target?: unknown }): -1 | 1 | null {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null
+  const t = e.target as { tagName?: string; isContentEditable?: boolean } | null | undefined
+  const tag = t?.tagName?.toUpperCase()
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return null
+  if (e.key === 'ArrowDown') return 1
+  if (e.key === 'ArrowUp') return -1
+  return null
+}
+
 export interface ShortcutActions {
   runIndicator: () => void
   runBacktest?: () => void

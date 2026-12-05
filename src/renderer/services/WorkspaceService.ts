@@ -18,6 +18,7 @@ import type {
   Unsubscribe,
   WorkshopErrorCode
 } from '@shared/types'
+import type { ScriptKind, WatchSlot } from '@shared/ipc'
 
 /** Error thrown by every WorkspaceService method. */
 export class WorkspaceError extends Error {
@@ -43,7 +44,7 @@ export interface WorkspaceService {
    * Watch one script file (main process, chokidar). Only one script is watched at a
    * time: a new call replaces the previous watch. Returns an unsubscribe function.
    */
-  watchScript(scriptPath: string, onChange: (e: ScriptChangeEvent) => void): Unsubscribe
+  watchScript(scriptPath: string, onChange: (e: ScriptChangeEvent) => void, slot?: WatchSlot): Unsubscribe
   /**
    * Run an indicator on the dataset with the given params. Deviation from the original
    * spec signature: `window` pins timeframe/start/end/maxBars so the script sees exactly
@@ -59,10 +60,10 @@ export interface WorkspaceService {
   /** Parse the script's PARAMS without running it on data. */
   describeScript(scriptPath: string): Promise<ScriptDescription>
   /** Native .py file dialog; null if cancelled. */
-  pickScript(): Promise<string | null>
+  pickScript(kind?: ScriptKind): Promise<string | null>
   readScriptText(scriptPath: string): Promise<string>
   /** indicators/*.py of the repo (the picker's quick list) */
-  listScripts(): Promise<ScriptEntry[]>
+  listScripts(kind?: ScriptKind): Promise<ScriptEntry[]>
   /** System clipboard via the host (works even when the window is not focused, unlike navigator.clipboard). */
   copyToClipboard(text: string): Promise<void>
   /**

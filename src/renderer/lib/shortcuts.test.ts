@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, type KeyLike } from './shortcuts'
+import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, tradeNavDelta, type KeyLike } from './shortcuts'
 
 function key(over: Partial<Omit<KeyLike, 'preventDefault'>>) {
   const spy = vi.fn()
@@ -75,5 +75,20 @@ describe('Cmd/Ctrl+Enter shortcut', () => {
     const e = key({ key: 'Enter', metaKey: true, repeat: true })
     expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), runBacktest })).toBe(true)
     expect(runBacktest).not.toHaveBeenCalled()
+  })
+})
+
+describe('trade log navigation keys', () => {
+  it('Up/Down step the selection; modifiers and form controls are ignored', () => {
+    expect(tradeNavDelta(key({ key: 'ArrowDown' }))).toBe(1)
+    expect(tradeNavDelta(key({ key: 'ArrowUp' }))).toBe(-1)
+    expect(tradeNavDelta(key({ key: 'ArrowUp', shiftKey: true }))).toBeNull()
+    expect(tradeNavDelta(key({ key: 'ArrowDown', metaKey: true }))).toBeNull()
+    expect(tradeNavDelta(key({ key: 'Enter' }))).toBeNull()
+    for (const tagName of ['INPUT', 'select', 'TEXTAREA']) {
+      expect(tradeNavDelta({ ...key({ key: 'ArrowDown' }), target: { tagName } })).toBeNull()
+    }
+    expect(tradeNavDelta({ ...key({ key: 'ArrowDown' }), target: { tagName: 'DIV', isContentEditable: true } })).toBeNull()
+    expect(tradeNavDelta({ ...key({ key: 'ArrowDown' }), target: { tagName: 'DIV' } })).toBe(1)
   })
 })

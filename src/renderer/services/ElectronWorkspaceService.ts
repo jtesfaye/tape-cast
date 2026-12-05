@@ -46,13 +46,13 @@ export class ElectronWorkspaceService implements WorkspaceService {
     unwrap(await this.bridge.runIndicator({ scriptPath, source: dataPath, params, ...window }))
   describeScript: WorkspaceService['describeScript'] = async (scriptPath) =>
     unwrap(await this.bridge.describeScript(scriptPath))
-  pickScript: WorkspaceService['pickScript'] = async () => this.bridge.pickScript()
-  listScripts: WorkspaceService['listScripts'] = async () => this.bridge.listScripts()
+  pickScript: WorkspaceService['pickScript'] = async (kind) => this.bridge.pickScript(kind)
+  listScripts: WorkspaceService['listScripts'] = async (kind) => this.bridge.listScripts(kind)
   copyToClipboard: WorkspaceService['copyToClipboard'] = async (text) => this.bridge.writeClipboard(text)
   readScriptText: WorkspaceService['readScriptText'] = async (scriptPath) =>
     unwrap(await this.bridge.readScriptText(scriptPath))
 
-  watchScript: WorkspaceService['watchScript'] = (scriptPath, onChange) => {
+  watchScript: WorkspaceService['watchScript'] = (scriptPath, onChange, slot) => {
     const bridge = this.bridge
     let watchId: string | null = null
     let cancelled = false
@@ -64,7 +64,7 @@ export class ElectronWorkspaceService implements WorkspaceService {
       }
     })
     bridge
-      .watchScript(scriptPath)
+      .watchScript(scriptPath, slot)
       .then((r) => {
         if (!r.ok) return console.error('watchScript failed:', r.error.message)
         if (cancelled) void bridge.unwatchScript(r.data.watchId)

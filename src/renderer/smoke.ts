@@ -9,6 +9,8 @@ import { getChartHandle, getOverlayStats } from './chart/chartHandle'
 import type { LayerKind } from './chart/overlayModel'
 import { BarIndex } from './chart/barIndex'
 import { errorLineFor } from './lib/errorLine'
+import { ROW_H } from './lib/tradeLog'
+import { backtestStatusText } from './lib/backtestStatus'
 
 const iso = (t: number): string => new Date(t * 1000).toISOString()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -487,10 +489,207 @@ async function passPersistCheck(): Promise<void> {
   await workspace.reportSmoke(`SMOKE_PERSIST_OK theme=${theme} tf=${timeframe}`)
 }
 
+const rangeStr = (r: { from: number; to: number } | null | undefined): string => fmtRange(r)
+const sameRange = (a: { from: number; to: number } | null | undefined, b: { from: number; to: number } | null | undefined): boolean =>
+  !!a && !!b && Math.abs(a.from - b.from) < 1e-6 && Math.abs(a.to - b.to) < 1e-6
+
+/** Wait until a backtest run has finished (done) after `seq0`, failing fast on errors. */
+async function waitBacktestDone(label: string, seq0: number, ms = 120_000): Promise<void> {
+  const bt = useBacktestStore
+  await waitFor(`${label}: run finished`, () => bt.getState().runSeq > seq0 && bt.getState().status.kind !== 'running', ms)
+  const st = bt.getState().status
+  if (st.kind !== 'done') throw new SmokeFail(`${label}: ${st.kind === 'error' ? st.message : st.kind}`)
+}
+
+/**
+ * Pass "backtest": a temp copy of strategies/ema_cross.py on the 5m default window. Run through the real button,
+ * trades painted on the chart with the viewport untouched, Tab B (cards, equity, trade log), a trade-log click that
+ * scrolls the chart (zoom kept, trade centred), a syntax error in the strategy (toast, banner, source highlight, last
+ * trades kept) and recovery, and the save -> auto re-run loop. Screenshots for eyeballing.
+ */
+async function passBacktest(): Promise<void> {
+  const st = useAppStore.getState
+  const bt = useBacktestStore
+  await st().init({ autoLoad: false })
+  if (st().datasetPath !== DEFAULT_DATASET_PATH) throw new SmokeFail('unexpected dataset path')
+  void st().setTimeframe('5m')
+  await waitRendered('5m', 80_000)
+  const scripts = (await workspace.getRuntimeFlags()).smokeScripts
+  if (!scripts) throw new SmokeFail('no smoke scripts provided by main')
+  await useScriptStore.getState().init() // loads Auto-Reload from the settings (shared by indicator and strategy)
+  await bt.getState().init()
+  await bt.getState().selectStrategy(scripts.strategy) // runs it once (reason "script"), watches the temp copy
+  await bt.getState().whenIdle()
+  if (bt.getState().status.kind !== 'done') throw new SmokeFail(`first run: ${JSON.stringify(bt.getState().status)}`)
+  await sleep(500)
+
+  // 1. the real button: trades arrive, Tab B opens, the viewport does not move
+  const chart = getChartHandle()
+  if (!chart) throw new SmokeFail('no chart handle')
+  const ts = chart.timeScale()
+  useAppStore.setState({ drawerTab: 'script' })
+  await sleep(100)
+  const rangeBefore = ts.getVisibleLogicalRange()
+  const button = byTestId<HTMLButtonElement>('run-backtest')
+  if (!button) throw new SmokeFail('Run Backtest button missing')
+  const seq0 = bt.getState().runSeq
+  button.click()
+  await waitBacktestDone('button run', seq0)
+  await nextFrame()
+  await nextFrame()
+  await sleep(300)
+  const rangeAfter = ts.getVisibleLogicalRange()
+  if (!sameRange(rangeBefore, rangeAfter)) throw new SmokeFail(`viewport moved by the backtest ${rangeStr(rangeBefore)} -> ${rangeStr(rangeAfter)}`)
+  if (useAppStore.getState().drawerTab !== 'results') throw new SmokeFail('Tab B did not open after the run')
+  await waitFor('Tab B content', () => !!byTestId('backtest-cards') && !!byTestId('equity-chart') && !!byTestId('trade-log'))
+  for (const id of ['net_pnl', 'win_rate', 'profit_factor', 'max_drawdown', 'total_trades']) {
+    if (!byTestId(`card-${id}`)) throw new SmokeFail(`summary card ${id} missing`)
+  }
+  const result = bt.getState().result!
+  const trades = result.trades
+  if (trades.length < 20) throw new SmokeFail(`only ${trades.length} trades`)
+  if (result.equity_curve.length < 10) throw new SmokeFail('equity curve missing')
+  if (!useOverlayStore.getState().tradeLegend.some((e) => e.label === 'Backtest Trades')) throw new SmokeFail('"Backtest Trades" is not in the legend')
+
+  // 2. zoom to a recent window with several trades; they must really be painted (connectors + SL/TP boxes)
+  const n = st().bars.length
+  ts.setVisibleLogicalRange({ from: n - 150, to: n + 5 })
+  try {
+    await waitFor('trades painted', () => getOverlayStats().trades >= 3, 10_000)
+  } catch {
+    ts.setVisibleLogicalRange({ from: n - 400, to: n + 5 })
+    await waitFor('trades painted (wider window)', () => getOverlayStats().trades >= 3, 10_000)
+  }
+  await sleep(300)
+  const painted = getOverlayStats()
+  if (painted.tradeBoxes < 1) throw new SmokeFail(`no SL/TP boxes painted (${JSON.stringify(painted)})`)
+  const s = result.summary
+  await workspace.reportSmoke(
+    `SMOKE_BT_OK trades=${s.total_trades} net_pnl=${s.net_pnl.toFixed(2)} win_rate=${s.win_rate.toFixed(3)} ` +
+      `pf=${s.profit_factor === null ? 'null' : s.profit_factor.toFixed(3)} max_dd=${s.max_drawdown.toFixed(2)} ` +
+      `exec_ms=${Math.round(result.meta?.run_ms ?? -1)} total_ms=${Math.round(result.meta?.total_ms ?? -1)} ` +
+      `painted_trades=${painted.trades} range_unchanged=1`
+  )
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'backtest')
+
+  // 3. click a trade row near the middle of the log (not rendered in the log, not on the chart): the chart scrolls to it, zoom kept
+  const scroller = byTestId<HTMLElement>('trade-log-scroll')
+  if (!scroller) throw new SmokeFail('trade log missing')
+  const midIdx = Math.floor(trades.length / 2)
+  const mid = trades[midIdx]
+  if (midIdx * ROW_H < scroller.clientHeight * 2) throw new SmokeFail('log too short to test an off-screen row')
+  if (byTestId(`trade-row-${mid.id}`)) throw new SmokeFail('the middle trade should not be rendered before scrolling (virtualised log)')
+  scroller.scrollTop = midIdx * ROW_H - 4 * ROW_H
+  scroller.dispatchEvent(new Event('scroll')) // as the browser does after a user scroll
+  await waitFor('middle row rendered', () => !!byTestId(`trade-row-${mid.id}`), 5000).catch((e) => {
+    const first = document.querySelector('[data-testid^="trade-row-"]')?.getAttribute('data-testid')
+    throw new SmokeFail(`${e.message} (want ${mid.id} idx ${midIdx}; scrollTop=${scroller.scrollTop} scrollHeight=${scroller.scrollHeight} clientHeight=${scroller.clientHeight} firstRow=${first} rows=${document.querySelectorAll('[data-testid^="trade-row-"]').length} ${Array.from(byTestId('trade-log-rows')?.attributes ?? []).map((a) => a.name + '=' + a.value).join(' ')})`)
+  })
+  const index = new BarIndex(st().bars.map((b) => b.time), st().barsTimeframe)
+  const target = (index.containing(mid.entry_time) + index.containing(mid.exit_time)) / 2
+  const before = ts.getVisibleLogicalRange()!
+  if (target >= before.from && target <= before.to) throw new SmokeFail('the middle trade is already on the chart')
+  const visibleBefore = before.to - before.from
+  byTestId(`trade-row-${mid.id}`)!.click()
+  await waitFor('chart centred on the trade', () => {
+    const r = ts.getVisibleLogicalRange()
+    return !!r && Math.abs((r.from + r.to) / 2 - target) <= 1
+  }, 8000)
+  await nextFrame()
+  await sleep(300)
+  const after = ts.getVisibleLogicalRange()!
+  const visibleAfter = after.to - after.from
+  if (Math.abs((after.from + after.to) / 2 - target) > 1) throw new SmokeFail(`not centred: centre ${((after.from + after.to) / 2).toFixed(2)} target ${target}`)
+  if (Math.abs(visibleAfter - visibleBefore) > Math.max(0.5, visibleBefore * 0.01)) {
+    throw new SmokeFail(`zoom changed: ${visibleBefore.toFixed(2)} -> ${visibleAfter.toFixed(2)} bars`)
+  }
+  if (bt.getState().selectedId !== mid.id || byTestId(`trade-row-${mid.id}`)?.getAttribute('data-selected') !== '1') throw new SmokeFail('selected row not highlighted')
+  if (!byTestId('trade-detail')) throw new SmokeFail('trade detail missing')
+  await waitFor('selected trade painted', () => getOverlayStats().trades >= 1, 5000)
+  await workspace.reportSmoke(
+    `SMOKE_BT_JUMP_OK trade=${mid.id} visible_before=${Math.round(visibleBefore)} visible_after=${Math.round(visibleAfter)} centered=1`
+  )
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'tradelog')
+
+  // keyboard: Down selects the next row in the displayed order and the chart follows
+  const nextTrade = trades[midIdx + 1]
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  await waitFor('keyboard selection', () => bt.getState().selectedId === nextTrade.id, 3000)
+  const nextTarget = (index.containing(nextTrade.entry_time) + index.containing(nextTrade.exit_time)) / 2
+  await waitFor('chart follows the keyboard', () => {
+    const r = ts.getVisibleLogicalRange()
+    return !!r && Math.abs((r.from + r.to) / 2 - nextTarget) <= 1
+  }, 8000)
+  await workspace.reportSmoke(`SMOKE_BT_NAV_OK from=${mid.id} to=${nextTrade.id} via=ArrowDown`)
+
+  // 4. a syntax error in the strategy: error status, toast, banner, highlighted source line, last trades kept & dimmed
+  await sleep(300)
+  const keptTrades = bt.getState().result!.trades.length
+  const rangeErr0 = ts.getVisibleLogicalRange()
+  const seqErr = bt.getState().runSeq
+  await workspace.reportSmoke('', undefined, undefined, scripts.strategy) // main writes a syntax error (temp file + rename)
+  await waitFor('strategy error', () => bt.getState().runSeq > seqErr && bt.getState().status.kind === 'error', 30_000)
+  const err = bt.getState().status
+  if (err.kind !== 'error' || !/SyntaxError/.test(err.traceback)) throw new SmokeFail(`unexpected error: ${JSON.stringify(err)}`)
+  await waitFor('backtest toast', () => !!byTestId('backtest-error-toast'), 8000)
+  await waitFor('error banner', () => !!byTestId('backtest-error-banner'), 3000)
+  if (backtestStatusText(err) !== 'Error') throw new SmokeFail('status pill text')
+  if (bt.getState().result?.trades.length !== keptTrades) throw new SmokeFail('error: the last good trades were dropped')
+  await sleep(300)
+  if (!sameRange(rangeErr0, ts.getVisibleLogicalRange())) throw new SmokeFail('error: the viewport moved')
+  const copyBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="backtest-error-toast"] button')).find((b) =>
+    b.textContent?.includes('Copy Traceback')
+  )
+  if (!copyBtn) throw new SmokeFail('error: no "Copy Traceback for Agent" button')
+  copyBtn.click()
+  await waitFor('copied', () => (byTestId('backtest-error-toast')?.textContent ?? '').includes('Copied'), 5000)
+  bt.getState().setSubTab('strategy')
+  const errLineSel = '[data-testid="strategy-viewer"] [data-testid="viewer-error-line"]'
+  await waitFor('strategy viewer error line', () => !!document.querySelector(errLineSel), 8000)
+  const expectLine = errorLineFor(err.traceback, scripts.strategy)
+  const shownLine = Number(document.querySelector(errLineSel)!.getAttribute('data-line'))
+  if (expectLine === null || shownLine !== expectLine) throw new SmokeFail(`error: viewer highlights line ${shownLine}, traceback says ${expectLine}`)
+  await workspace.reportSmoke(
+    `SMOKE_BT_ERR_OK status="${backtestStatusText(err)}" toast=1 banner=1 viewer_highlight=1 error_line=${shownLine} trades_kept=${keptTrades} copy=ok`
+  )
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'backtest-error')
+  bt.getState().setSubTab('results')
+
+  // 5. recovery (the save restores the file), then one more plain save: both re-run by themselves, the viewport stays
+  const seqRec = bt.getState().runSeq
+  await workspace.reportSmoke('', undefined, scripts.strategy)
+  await waitFor('recovery run', () => bt.getState().runSeq > seqRec && bt.getState().status.kind === 'done', 60_000)
+  await waitFor('toast cleared', () => !byTestId('backtest-error-toast'), 5000)
+  await workspace.reportSmoke(`SMOKE_BT_ERR_RECOVERED status="${backtestStatusText(bt.getState().status)}" toast=0`)
+
+  await sleep(600) // let the watcher settle on the restored file
+  const rangeW0 = ts.getVisibleLogicalRange()
+  const resultBefore = bt.getState().result
+  const seqW = bt.getState().runSeq
+  const t0 = Date.now()
+  await workspace.reportSmoke('', undefined, scripts.strategy) // "# smoke save N"
+  await waitFor('auto re-run after the save', () => bt.getState().runSeq > seqW && bt.getState().status.kind === 'done', 60_000)
+  const roundTrip = Date.now() - t0
+  await nextFrame()
+  await nextFrame()
+  await sleep(300)
+  const rangeW1 = ts.getVisibleLogicalRange()
+  if (bt.getState().result === resultBefore) throw new SmokeFail('watch: the result was not replaced after the save')
+  if (!sameRange(rangeW0, rangeW1)) throw new SmokeFail(`watch: viewport moved on re-run ${rangeStr(rangeW0)} -> ${rangeStr(rangeW1)}`)
+  bt.getState().setSubTab('strategy')
+  await waitFor('viewer shows the saved comment', () => (document.querySelector('[data-testid="strategy-viewer"]')?.textContent ?? '').includes('# smoke save'), 8000)
+  bt.getState().setSubTab('results')
+  await workspace.reportSmoke(
+    `SMOKE_BT_WATCH_OK roundtrip_ms=${roundTrip} trades=${bt.getState().result!.summary.total_trades} ` +
+      `range_before=${rangeStr(rangeW0)} range_after=${rangeStr(rangeW1)} viewer_live=1`
+  )
+}
+
 export async function runSmoke(pass: SmokePass): Promise<void> {
   try {
     if (pass === 'main') await passMain()
     else if (pass === 'indicators') await passIndicators()
+    else if (pass === 'backtest') await passBacktest()
     else if (pass === 'persist-set') await passPersistSet()
     else await passPersistCheck()
     await workspace.reportSmoke('SMOKE_DONE', { ok: true })

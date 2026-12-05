@@ -11,14 +11,14 @@ export function getChartHandle(): ChartLike | null {
   return current
 }
 
-type Stats = { zones: number; levels: number }
+type Stats = { zones: number; levels: number; trades: number; tradeBoxes: number }
 let stats: (() => Stats) | null = null
 
 export function setOverlayStatsSource(fn: (() => Stats) | null): void {
   stats = fn
 }
 
-/** How many zone boxes / level rays the last paint put on screen (smoke test). */
+/** How many zone boxes / level rays / trade connectors the last paint put on screen (smoke test). */
 export function getOverlayStats(): Stats {
-  return stats ? stats() : { zones: 0, levels: 0 }
+  return stats ? stats() : { zones: 0, levels: 0, trades: 0, tradeBoxes: 0 }
 }

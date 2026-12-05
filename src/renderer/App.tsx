@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useAppStore, type DrawerTab } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
 import { useBacktestStore } from './store/useBacktestStore'
-import { handleGlobalShortcut } from './lib/shortcuts'
+import { handleGlobalShortcut, tradeNavDelta } from './lib/shortcuts'
 import { workspace } from './services'
 import { runSmoke } from './smoke'
 import { TopBar } from './components/TopBar'
@@ -11,6 +11,7 @@ import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
 import { Legend } from './components/Legend'
 import { ScriptPanel } from './components/ScriptPanel'
+import { BacktestPanel } from './components/BacktestPanel'
 
 const TABS: { id: DrawerTab; label: string }[] = [
   { id: 'script', label: 'Script & Parameters' },
@@ -21,7 +22,7 @@ function Drawer() {
   const drawerTab = useAppStore((s) => s.drawerTab)
   const setDrawerTab = useAppStore((s) => s.setDrawerTab)
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-panel">
+    <aside className="flex w-96 shrink-0 flex-col border-l border-border bg-panel" data-testid="drawer">
       <div className="flex border-b border-border">
         {TABS.map((t) => (
           <button
@@ -35,7 +36,7 @@ function Drawer() {
           </button>
         ))}
       </div>
-      {drawerTab === 'script' ? <ScriptPanel /> : <div className="flex-1 p-3 text-muted">No backtest results yet.</div>}
+      {drawerTab === 'script' ? <ScriptPanel /> : <BacktestPanel />}
     </aside>
   )
 }
@@ -76,8 +77,22 @@ export function App() {
         runBacktest: () => void useBacktestStore.getState().run()
       })
     }
+    // Up/Down in Tab B (Results) step through the trade log; the chart follows the selection
+    const onNav = (e: KeyboardEvent): void => {
+      const app = useAppStore.getState()
+      const bt = useBacktestStore.getState()
+      if (!app.drawerOpen || app.drawerTab !== 'results' || bt.subTab !== 'results' || !bt.result) return
+      const d = tradeNavDelta(e)
+      if (d === null) return
+      e.preventDefault()
+      bt.moveSelection(d)
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onNav)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onNav)
+    }
   }, [])
 
   return (

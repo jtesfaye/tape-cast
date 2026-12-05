@@ -18,6 +18,11 @@ import type {
   Timeframe
 } from './types'
 
+/** Which folder / watcher a script belongs to: indicators (default) or strategies. */
+export type ScriptKind = 'indicators' | 'strategies'
+/** Independent file watchers: the indicator script and the strategy are watched at the same time. */
+export type WatchSlot = 'indicator' | 'strategy'
+
 /** ipcRenderer.invoke channels + events. */
 export const IPC = {
   loadMarketData: 'workspace:loadMarketData',
@@ -76,14 +81,14 @@ export interface WorkshopBridge {
   smokeReport(event: SmokeEvent): Promise<void>
   onLoadProgress(cb: (p: LoadProgress) => void): () => void
   /** Watches one script at a time; starting a new watch replaces the previous. */
-  watchScript(scriptPath: string): Promise<Result<{ watchId: string }>>
+  watchScript(scriptPath: string, slot?: WatchSlot): Promise<Result<{ watchId: string }>>
   unwatchScript(watchId: string): Promise<void>
   onScriptChanged(cb: (m: ScriptChangeMessage) => void): () => void
   runIndicator(req: RunIndicatorRequest): Promise<Result<IndicatorOutputPayload>>
   describeScript(scriptPath: string): Promise<Result<ScriptDescription>>
-  pickScript(): Promise<string | null>
+  pickScript(kind?: ScriptKind): Promise<string | null>
   readScriptText(scriptPath: string): Promise<Result<string>>
-  listScripts(): Promise<ScriptEntry[]>
+  listScripts(kind?: ScriptKind): Promise<ScriptEntry[]>
   writeClipboard(text: string): Promise<void>
   runBacktest(req: RunBacktestRequest): Promise<Result<BacktestResultPayload>>
 }

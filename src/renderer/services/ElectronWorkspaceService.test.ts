@@ -233,7 +233,7 @@ describe('ElectronWorkspaceService', () => {
       const onChange = vi.fn()
       const unsub = new ElectronWorkspaceService().watchScript('/s/a.py', onChange)
       await flush()
-      expect(h.watchScript).toHaveBeenCalledWith('/s/a.py')
+      expect(h.watchScript).toHaveBeenCalledWith('/s/a.py', undefined)
       h.emit({ ...evt, watchId: 'other' })
       expect(onChange).not.toHaveBeenCalled()
       h.emit({ ...evt, watchId: 'w1' })
@@ -245,6 +245,26 @@ describe('ElectronWorkspaceService', () => {
       expect(onChange).toHaveBeenCalledTimes(1)
       unsub() // idempotent
       expect(h.unwatchScript).toHaveBeenCalledTimes(1)
+    })
+
+    it('the slot ("strategy") reaches the bridge, so indicator and strategy are watched at the same time', async () => {
+      const h = watchHarness()
+      new ElectronWorkspaceService().watchScript('/s/strat.py', vi.fn(), 'strategy')
+      await flush()
+      expect(h.watchScript).toHaveBeenCalledWith('/s/strat.py', 'strategy')
+    })
+
+    it('listScripts / pickScript pass the kind (indicators by default)', async () => {
+      const listScripts = vi.fn().mockResolvedValue([])
+      const pickScript = vi.fn().mockResolvedValue(null)
+      setBridge(makeBridge({ listScripts, pickScript }))
+      const svc = new ElectronWorkspaceService()
+      await svc.listScripts('strategies')
+      await svc.pickScript('strategies')
+      await svc.listScripts()
+      expect(listScripts).toHaveBeenNthCalledWith(1, 'strategies')
+      expect(pickScript).toHaveBeenCalledWith('strategies')
+      expect(listScripts).toHaveBeenNthCalledWith(2, undefined)
     })
 
     it('unsubscribing before the watch is registered still unwatches it', async () => {

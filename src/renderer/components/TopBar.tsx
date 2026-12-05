@@ -12,6 +12,7 @@ import { useScriptStore } from '../store/useScriptStore'
 import { useBacktestStore } from '../store/useBacktestStore'
 import { datasetLabel } from '../lib/format'
 import { statusDotClass, statusText } from '../lib/scriptStatus'
+import { backtestDotClass, backtestStatusText } from '../lib/backtestStatus'
 
 const btn =
   'shrink-0 rounded px-1.5 py-1 text-xs whitespace-nowrap border border-transparent transition-colors'
@@ -232,7 +233,7 @@ export function TopBar() {
       <ScriptPill />
       <label
         className="flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-xs text-muted"
-        title="Auto-Reload on Save: re-run the indicator whenever the script file changes"
+        title="Auto-Reload on Save: re-run the indicator / backtest whenever its script file changes"
       >
         <input type="checkbox" checked={autoReload} onChange={(e) => setAutoReload(e.target.checked)} />
         {/* ONE text node at every width: a flex gap between "Auto" and "-Reload" would render "Auto -Reload" */}
@@ -254,9 +255,10 @@ export function TopBar() {
         title={
           btStatus.kind === 'error'
             ? `Backtest failed: ${btStatus.message}`
-            : `Run Backtest: ${btName} (Cmd/Ctrl+Enter)`
+            : `Run Backtest: ${btName} · ${backtestStatusText(btStatus)} (Cmd/Ctrl+Enter)`
         }
       >
+        <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle ${backtestDotClass(btStatus)}`} />
         {btRunning ? 'Running…' : (
           <>
             <span className="hidden xl:inline">Run </span>Backtest

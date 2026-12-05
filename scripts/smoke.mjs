@@ -14,9 +14,11 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 // per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
 // renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
-const TIMEOUT_MS = { main: 240_000, indicators: 240_000, 'persist-set': 90_000, 'persist-check': 90_000 }
+const TIMEOUT_MS = { main: 240_000, indicators: 240_000, backtest: 300_000, 'persist-set': 90_000, 'persist-check': 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
+// `npm run smoke -- --only=backtest` runs a single pass (development aid; the full run is what counts)
+const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
 
 const PASSES = [
@@ -48,6 +50,17 @@ const PASSES = [
       /^SMOKE_CLIPBOARD_OK length=\d+ script=1 params=1 traceback=1/m,
       /^SMOKE_ERR_OK status="Syntax Error" toast=1 error_line=\d+ viewer_highlight=1 copy=ok /m,
       /^SMOKE_ERR_RECOVERED status="Synced \d+ms" /m
+    ]
+  },
+  {
+    name: 'backtest',
+    expect: [
+      /^SMOKE_BT_OK trades=[1-9]\d* net_pnl=-?\d+\.\d\d win_rate=\d\.\d{3} pf=(null|\d+\.\d{3}) max_dd=-?\d+\.\d\d exec_ms=\d+ total_ms=\d+ painted_trades=[1-9]\d* range_unchanged=1$/m,
+      /^SMOKE_BT_JUMP_OK trade=T-\d+ visible_before=(\d+) visible_after=\1 centered=1$/m,
+      /^SMOKE_BT_NAV_OK /m,
+      /^SMOKE_BT_ERR_OK status="Error" toast=1 banner=1 viewer_highlight=1 error_line=\d+ trades_kept=\d+ copy=ok$/m,
+      /^SMOKE_BT_ERR_RECOVERED status="Done \d+ms" toast=0$/m,
+      /^SMOKE_BT_WATCH_OK roundtrip_ms=\d+ trades=\d+ range_before=(\S+) range_after=\1 viewer_live=1$/m
     ]
   },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
@@ -95,7 +108,7 @@ let allOk = true
 try {
   await buildAll()
   reset()
-  for (const pass of PASSES) {
+  for (const pass of PASSES.filter((p) => !onlyArg || p.name === onlyArg)) {
     if (!(await runPass(pass))) {
       allOk = false
       break
@@ -104,5 +117,5 @@ try {
 } finally {
   reset()
 }
-if (allOk) console.log('SMOKE_ALL_OK (main, indicators, persist-set, persist-check)')
+if (allOk) console.log(onlyArg ? `SMOKE_PASS_OK (${onlyArg} only)` : 'SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check)')
 process.exit(allOk ? 0 : 1)

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemCons
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { IPC, type SmokeEvent } from '../shared/ipc'
+import { IPC, type ScriptChangeMessage, type ScriptKind, type SmokeEvent, type WatchSlot } from '../shared/ipc'
 import type {
   AppSettings,
   LoadOptions,
@@ -39,7 +39,9 @@ const repoRoot = app.getAppPath() // `electron .` -> repo root
 const settings = new SettingsStore(true, join(repoRoot, 'indicators', 'ema.py'), join(repoRoot, 'strategies', 'ema_cross.py'))
 const IS_DEV = Boolean(process.env.VITE_DEV_SERVER_URL)
 
-const watcher = new ScriptWatcher((m) => mainWindow?.webContents.send(IPC.scriptChanged, m))
+const emitScriptChange = (m: ScriptChangeMessage): void => mainWindow?.webContents.send(IPC.scriptChanged, m)
+const watcher = new ScriptWatcher(emitScriptChange)
+const strategyWatcher = new ScriptWatcher(emitScriptChange, 50, 's')
 const python = new PythonBridge({
   repoRoot,
   tempDir: join(app.getPath('temp'), 'backtest-workshop'),
@@ -66,14 +68,15 @@ const smokeScripts = SMOKE
       ...(Object.fromEntries(Object.keys(SMOKE_SOURCES).map((k) => [k, join(SMOKE_SCRIPT_DIR, `perf_${k}.py`)])) as {
         ema: string; fvg: string; rsi: string; sessions: string
       }),
-      demo: join(SMOKE_DEMO_DIR, 'demo_all.py')
+      demo: join(SMOKE_DEMO_DIR, 'demo_all.py'),
+      strategy: join(SMOKE_SCRIPT_DIR, 'smoke_strategy.py')
     }
   : null
 const smokeOriginals = new Map<string, string>()
 if (smokeScripts) {
   mkdirSync(SMOKE_SCRIPT_DIR, { recursive: true })
   for (const [key, dest] of Object.entries(smokeScripts)) {
-    if (key === 'demo') continue
+    if (key === 'demo' || key === 'strategy') continue
     copyFileSync(join(repoRoot, 'indicators', SMOKE_SOURCES[key as keyof typeof SMOKE_SOURCES]), dest)
     smokeOriginals.set(dest, readFileSync(dest, 'utf8'))
   }
@@ -82,6 +85,9 @@ if (smokeScripts) {
     copyFileSync(join(repoRoot, 'indicators', f), join(SMOKE_DEMO_DIR, f))
   }
   smokeOriginals.set(smokeScripts.demo, readFileSync(smokeScripts.demo, 'utf8'))
+  // the backtest pass runs (and "edits") a temp copy of the real example strategy
+  copyFileSync(join(repoRoot, 'strategies', 'ema_cross.py'), smokeScripts.strategy)
+  smokeOriginals.set(smokeScripts.strategy, readFileSync(smokeScripts.strategy, 'utf8'))
 }
 let smokeSaves = 0
 
@@ -120,19 +126,22 @@ function registerIpc(): void {
   ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => indicatorWorker.run(req))
   ipcMain.handle(IPC.describeScript, (_e, path: string) => indicatorWorker.describe(path))
   ipcMain.handle(IPC.runBacktest, (_e, req: RunBacktestRequest) => indicatorWorker.backtest(req))
-  ipcMain.handle(IPC.watchScript, async (_e, path: string): Promise<Result<{ watchId: string }>> => {
+  ipcMain.handle(IPC.watchScript, async (_e, path: string, slot?: WatchSlot): Promise<Result<{ watchId: string }>> => {
     try {
-      return { ok: true, data: { watchId: await watcher.watch(path) } }
+      return { ok: true, data: { watchId: await (slot === 'strategy' ? strategyWatcher : watcher).watch(path) } }
     } catch (e) {
       return { ok: false, error: { code: 'UNKNOWN', message: `Could not watch script: ${(e as Error).message}` } }
     }
   })
-  ipcMain.handle(IPC.unwatchScript, (_e, watchId: string) => watcher.unwatch(watchId))
-  ipcMain.handle(IPC.pickScript, async () => {
+  ipcMain.handle(IPC.unwatchScript, async (_e, watchId: string) => {
+    await watcher.unwatch(watchId) // ids are unique per watcher (prefix): only the owner reacts
+    await strategyWatcher.unwatch(watchId)
+  })
+  ipcMain.handle(IPC.pickScript, async (_e, kind?: ScriptKind) => {
     const opts = {
-      defaultPath: join(repoRoot, 'indicators'),
+      defaultPath: join(repoRoot, kind === 'strategies' ? 'strategies' : 'indicators'),
       properties: ['openFile' as const],
-      filters: [{ name: 'Python indicator', extensions: ['py'] }]
+      filters: [{ name: kind === 'strategies' ? 'Python strategy' : 'Python indicator', extensions: ['py'] }]
     }
     const r = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts)
     return r.canceled ? null : (r.filePaths[0] ?? null)
@@ -140,8 +149,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.writeClipboard, (_e, text: string) => {
     if (typeof text === 'string' && text.length < 1_000_000) clipboard.writeText(text)
   })
-  ipcMain.handle(IPC.listScripts, async (): Promise<ScriptEntry[]> => {
-    const dir = join(repoRoot, 'indicators')
+  ipcMain.handle(IPC.listScripts, async (_e, kind?: ScriptKind): Promise<ScriptEntry[]> => {
+    const dir = join(repoRoot, kind === 'strategies' ? 'strategies' : 'indicators')
     try {
       return (await readdir(dir))
         .filter((n) => n.endsWith('.py') && !n.startsWith('.') && !n.startsWith('_'))
@@ -199,7 +208,7 @@ function registerIpc(): void {
     let code = ev.final.ok ? 0 : 1
     try {
       // the 'indicators' pass has named mid-pass shots; its final frame must not overwrite them
-      const name = SMOKE_PASS === 'main' ? '' : SMOKE_PASS === 'indicators' ? 'indicators-final' : SMOKE_PASS!
+      const name = SMOKE_PASS === 'main' ? '' : SMOKE_PASS === 'indicators' || SMOKE_PASS === 'backtest' ? `${SMOKE_PASS}-final` : SMOKE_PASS!
       console.log(`SMOKE_SCREENSHOT ${await capturePng(name)}`)
     } catch (e) {
       console.log(`SMOKE_FAIL screenshot: ${(e as Error).message}`)
@@ -208,6 +217,7 @@ function registerIpc(): void {
     python.dispose()
     indicatorWorker.dispose()
     await watcher.stop()
+    await strategyWatcher.stop()
     app.exit(code)
   })
 }
@@ -282,6 +292,7 @@ app.on('before-quit', () => {
   python.dispose()
   indicatorWorker.dispose()
   void watcher.stop()
+  void strategyWatcher.stop()
 })
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || SMOKE) app.quit()

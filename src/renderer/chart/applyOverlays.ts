@@ -4,6 +4,8 @@ import { layerKey } from './overlayModel'
 import { withOpacity } from './color'
 import { RayLevelPrimitive } from './primitives/RayLevelPrimitive'
 import { ZoneBoxPrimitive, type LayerStyle } from './primitives/ZoneBoxPrimitive'
+import { TradeOverlayPrimitive } from './primitives/TradeOverlayPrimitive'
+import { TRADE_LAYER_KEY, tradeMarkers, type TradeItem, type TradeRenderOptions } from './tradeModel'
 
 // ------------------------------------------------------------------ minimal chart surface
 // (structural subsets of the lightweight-charts API: the real chart satisfies them, tests fake them)
@@ -125,9 +127,14 @@ export class OverlayLayers {
   private zones = new Map<string, ZoneBoxPrimitive>()
   private levels = new Map<string, RayLevelPrimitive>()
   private markers: MarkersPluginLike | null = null
+  private trades: TradeOverlayPrimitive | null = null
+  private tradeItems: readonly TradeItem[] = []
+  private tradeOptions: TradeRenderOptions = { winColor: '#22c55e', lossColor: '#ef4444', showBoxes: true, selectedId: null }
   private model: OverlayModel | null = null
   private lookup: StyleLookup = () => DEFAULT_STYLE
   private dim = 1
+  /** the trades fade independently of the indicator overlays: each follows its own run's success */
+  private tradeDim = 1
   /** bumped whenever the viewport is (re)decided; a deferred restore from an older apply is then void */
   private viewportGen = 0
 
@@ -191,22 +198,58 @@ export class OverlayLayers {
     }
   }
 
-  /** Boxes / rays the last paint actually put on screen (after clipping to the pane). */
-  drawnCounts(): { zones: number; levels: number } {
+  /**
+   * Trades of the last backtest: one primitive for all of them (boxes + connectors) plus entry/exit markers merged into
+   * the marker plugin. The viewport is preserved exactly like for indicator output.
+   */
+  setTrades(items: readonly TradeItem[], options: TradeRenderOptions, lookup: StyleLookup, dim = 1): void {
+    this.lookup = lookup
+    this.tradeDim = dim
+    this.tradeItems = items
+    this.tradeOptions = options
+    const gen = ++this.viewportGen
+    preserveViewport(
+      this.chart.timeScale(),
+      () => {
+        if (!this.trades) {
+          this.trades = new TradeOverlayPrimitive()
+          this.candles.attachPrimitive(this.trades)
+        }
+        this.trades.setItems(items)
+        this.trades.setOptions(options)
+        this.trades.setStyle(this.tradeScaled())
+        this.refreshMarkers()
+      },
+      this.deps.schedule,
+      () => gen === this.viewportGen
+    )
+  }
+
+  /** Selection / colours / box toggle changed: no data work, no viewport movement. */
+  setTradeOptions(options: TradeRenderOptions): void {
+    this.tradeOptions = options
+    this.trades?.setOptions(options)
+    this.refreshMarkers()
+  }
+
+  /** Boxes / rays / trades the last paint actually put on screen (after clipping to the pane). */
+  drawnCounts(): { zones: number; levels: number; trades: number; tradeBoxes: number } {
     let zones = 0
     let levels = 0
     for (const p of this.zones.values()) zones += p.drawn
     for (const p of this.levels.values()) levels += p.drawn
-    return { zones, levels }
+    return { zones, levels, trades: this.trades?.drawn ?? 0, tradeBoxes: this.trades?.boxesDrawn ?? 0 }
   }
 
   /** Visibility / opacity changes only: no data work, no viewport movement. */
-  restyle(lookup: StyleLookup, dim = this.dim): void {
+  restyle(lookup: StyleLookup, dim = this.dim, tradeDim = this.tradeDim): void {
     this.lookup = lookup
     this.dim = dim
+    this.tradeDim = tradeDim
     for (const [id, e] of this.lines) e.series.applyOptions(this.lineOptions(e.layer, this.style('line', id)))
     for (const [key, p] of this.zones) p.setStyle(this.scaled(this.style('zone', key)))
     for (const [key, p] of this.levels) p.setStyle(this.scaled(this.style('level', key)))
+    this.trades?.setStyle(this.tradeScaled())
     this.refreshMarkers()
   }
 
@@ -217,6 +260,8 @@ export class OverlayLayers {
     this.zones.clear()
     for (const p of this.levels.values()) this.candles.detachPrimitive(p)
     this.levels.clear()
+    if (this.trades) this.candles.detachPrimitive(this.trades)
+    this.trades = null
     this.markers?.detach()
     this.markers = null
   }
@@ -228,6 +273,10 @@ export class OverlayLayers {
   }
   private scaled(s: LayerStyle): LayerStyle {
     return { visible: s.visible, opacity: s.opacity * this.dim }
+  }
+  private tradeScaled(): LayerStyle {
+    const s = this.lookup(TRADE_LAYER_KEY)
+    return { visible: s.visible, opacity: s.opacity * this.tradeDim }
   }
 
   private lineOptions(l: LineLayer, s: LayerStyle): Record<string, unknown> {
@@ -317,15 +366,17 @@ export class OverlayLayers {
   /** markers of all visible groups, time-sorted, colors scaled by the group's opacity */
   private refreshMarkers(): void {
     const model = this.model
-    if (!model) return
+    if (!model && this.tradeItems.length === 0 && !this.markers) return
     const specs: MarkerSpec[] = []
-    for (const g of model.markers) {
+    for (const g of model?.markers ?? []) {
       const s = this.style('marker', g.key)
       if (!s.visible) continue
       for (const m of g.items) {
         specs.push({ time: m.time, position: m.position, shape: m.shape, color: withOpacity(m.color, s.opacity * this.dim), text: m.text })
       }
     }
+    const ts = this.tradeScaled()
+    if (ts.visible && this.tradeItems.length > 0) specs.push(...tradeMarkers(this.tradeItems, this.tradeOptions, ts.opacity))
     specs.sort((a, b) => a.time - b.time)
     if (!this.markers) {
       const make = this.deps.createMarkers ?? defaultCreateMarkers

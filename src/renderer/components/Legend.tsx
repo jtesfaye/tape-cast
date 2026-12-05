@@ -5,7 +5,8 @@ const SECTIONS: { kind: LayerKind; title: string }[] = [
   { kind: 'line', title: 'Lines' },
   { kind: 'zone', title: 'Zones' },
   { kind: 'level', title: 'Levels' },
-  { kind: 'marker', title: 'Markers' }
+  { kind: 'marker', title: 'Markers' },
+  { kind: 'trade', title: 'Backtest' }
 ]
 
 function Row({ entry }: { entry: LegendEntry }) {
@@ -53,7 +54,9 @@ function Row({ entry }: { entry: LegendEntry }) {
  * restyle the chart objects directly, Python is not re-run.
  */
 export function Legend() {
-  const legend = useOverlayStore((s) => s.legend)
+  const indicatorLegend = useOverlayStore((s) => s.legend)
+  const tradeLegend = useOverlayStore((s) => s.tradeLegend)
+  const legend = [...indicatorLegend, ...tradeLegend]
   const collapsed = useOverlayStore((s) => s.collapsed)
   const toggleCollapsed = useOverlayStore((s) => s.toggleCollapsed)
   if (legend.length === 0) return null

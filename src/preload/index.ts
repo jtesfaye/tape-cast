@@ -16,7 +16,7 @@ const bridge: WorkshopBridge = {
     ipcRenderer.on(IPC.loadProgress, listener)
     return () => ipcRenderer.removeListener(IPC.loadProgress, listener)
   },
-  watchScript: (scriptPath) => ipcRenderer.invoke(IPC.watchScript, scriptPath),
+  watchScript: (scriptPath, slot) => ipcRenderer.invoke(IPC.watchScript, scriptPath, slot),
   unwatchScript: (watchId) => ipcRenderer.invoke(IPC.unwatchScript, watchId),
   onScriptChanged: (cb) => {
     const listener = (_e: unknown, m: ScriptChangeMessage): void => cb(m)
@@ -25,9 +25,9 @@ const bridge: WorkshopBridge = {
   },
   runIndicator: (req) => ipcRenderer.invoke(IPC.runIndicator, req),
   describeScript: (scriptPath) => ipcRenderer.invoke(IPC.describeScript, scriptPath),
-  pickScript: () => ipcRenderer.invoke(IPC.pickScript),
+  pickScript: (kind) => ipcRenderer.invoke(IPC.pickScript, kind),
   readScriptText: (scriptPath) => ipcRenderer.invoke(IPC.readScriptText, scriptPath),
-  listScripts: () => ipcRenderer.invoke(IPC.listScripts),
+  listScripts: (kind) => ipcRenderer.invoke(IPC.listScripts, kind),
   writeClipboard: (text) => ipcRenderer.invoke(IPC.writeClipboard, text),
   runBacktest: (req) => ipcRenderer.invoke(IPC.runBacktest, req)
 }

@@ -1,7 +1,7 @@
 import type { IndicatorOutputPayload, MarkerOverlay, TimeValue } from '@shared/types'
 import type { BarIndex } from './barIndex'
 
-export type LayerKind = 'line' | 'zone' | 'level' | 'marker'
+export type LayerKind = 'line' | 'zone' | 'level' | 'marker' | 'trade'
 export type LineStyleName = 'solid' | 'dashed' | 'dotted'
 
 export interface LineLayer {
@@ -169,7 +169,7 @@ export function buildOverlayModel(payload: IndicatorOutputPayload | null, index:
 // ---------------------------------------------------------------- legend
 
 export interface LegendEntry {
-  /** `line:<id>` | `zone:<group>` | `level:<group>` | `marker:<group>` */
+  /** `line:<id>` | `zone:<group>` | `level:<group>` | `marker:<group>` | `trade:Backtest Trades` */
   key: string
   kind: LayerKind
   label: string

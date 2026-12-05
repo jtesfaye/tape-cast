@@ -23,6 +23,10 @@ function sanitizeScriptParams(raw: unknown): AppSettings['scriptParams'] {
   return out
 }
 
+function isHexColor(v: unknown): v is string {
+  return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)
+}
+
 /** Merge stored values over defaults, discarding anything invalid. */
 export function sanitize(
   raw: Partial<AppSettings>,
@@ -32,6 +36,9 @@ export function sanitize(
   const s: AppSettings = { ...DEFAULT_SETTINGS, activeScriptPath: defaultScriptPath, activeStrategyPath: defaultStrategyPath }
   if (typeof raw.activeStrategyPath === 'string' && raw.activeStrategyPath) s.activeStrategyPath = raw.activeStrategyPath
   s.strategyParams = sanitizeScriptParams(raw.strategyParams)
+  if (isHexColor(raw.tradeWinColor)) s.tradeWinColor = raw.tradeWinColor
+  if (isHexColor(raw.tradeLossColor)) s.tradeLossColor = raw.tradeLossColor
+  if (typeof raw.showTradeBoxes === 'boolean') s.showTradeBoxes = raw.showTradeBoxes
   if (typeof raw.backtestTimeoutSec === 'number' && raw.backtestTimeoutSec >= 1 && raw.backtestTimeoutSec <= 7200) {
     s.backtestTimeoutSec = Math.round(raw.backtestTimeoutSec)
   }

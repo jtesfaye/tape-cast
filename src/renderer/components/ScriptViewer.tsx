@@ -10,10 +10,7 @@ import { errorHeadline } from '../lib/agentReport'
  * change (`scriptRevision`), so edits made in any editor / by an agent show up live. When the last run failed
  * with a line in THIS file, that line is highlighted and scrolled into view.
  */
-export function ScriptViewer() {
-  const path = useScriptStore((s) => s.activeScriptPath)
-  const revision = useScriptStore((s) => s.scriptRevision)
-  const status = useScriptStore((s) => s.scriptStatus)
+export function SourceViewer({ path, revision, traceback, testId = 'script-viewer' }: { path: string | null; revision: number; traceback: string | null; testId?: string }) {
   const [text, setText] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const errorRow = useRef<HTMLDivElement | null>(null)
@@ -40,7 +37,7 @@ export function ScriptViewer() {
   }, [path, revision])
 
   const lines = useMemo(() => highlightPython(text ?? ''), [text])
-  const errLine = status.kind === 'error' ? errorLineFor(status.traceback, path) : null
+  const errLine = traceback ? errorLineFor(traceback, path) : null
 
   useEffect(() => {
     if (errLine !== null) errorRow.current?.scrollIntoView({ block: 'center' })
@@ -51,7 +48,7 @@ export function ScriptViewer() {
   if (text === null) return <div className="p-3 text-muted">Loading…</div>
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="script-viewer">
+    <div className="flex min-h-0 flex-1 flex-col" data-testid={testId}>
       <div className="min-h-0 flex-1 overflow-auto py-1 font-mono text-[11px] leading-[1.5]">
         <div className="w-max min-w-full">
           {lines.map((toks, i) => {
@@ -80,11 +77,19 @@ export function ScriptViewer() {
           })}
         </div>
       </div>
-      {errLine !== null && status.kind === 'error' && (
-        <div className="shrink-0 truncate border-t border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-400" title={errorHeadline(status.traceback)}>
-          Line {errLine}: {errorHeadline(status.traceback)}
+      {errLine !== null && traceback && (
+        <div className="shrink-0 truncate border-t border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-400" title={errorHeadline(traceback)}>
+          Line {errLine}: {errorHeadline(traceback)}
         </div>
       )}
     </div>
   )
+}
+
+/** The indicator script's source, highlighting the line of the last indicator error. */
+export function ScriptViewer() {
+  const path = useScriptStore((s) => s.activeScriptPath)
+  const revision = useScriptStore((s) => s.scriptRevision)
+  const status = useScriptStore((s) => s.scriptStatus)
+  return <SourceViewer path={path} revision={revision} traceback={status.kind === 'error' ? status.traceback : null} />
 }

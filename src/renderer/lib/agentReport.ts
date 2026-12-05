@@ -11,6 +11,8 @@ export interface AgentReportInput {
   datasetPath?: string | null
   params: ParamMap
   traceback: string
+  /** what failed: an indicator (default) or a backtest strategy */
+  kind?: 'indicator' | 'strategy'
   /** injectable for tests */
   now?: Date
 }
@@ -20,9 +22,10 @@ export interface AgentReportInput {
  * what data, with which parameters, and the full traceback.
  */
 export function formatAgentReport(i: AgentReportInput): string {
+  const strategy = i.kind === 'strategy'
   const lines = [
-    'Backtest Workshop: indicator script error',
-    `Script: ${i.scriptPath ?? '(none)'}`,
+    `Backtest Workshop: ${strategy ? 'strategy' : 'indicator script'} error`,
+    `${strategy ? 'Strategy' : 'Script'}: ${i.scriptPath ?? '(none)'}`,
     `Timeframe: ${i.timeframe ?? '(unknown)'}`
   ]
   if (i.datasetPath) lines.push(`Dataset: ${i.datasetPath}`)
@@ -30,8 +33,15 @@ export function formatAgentReport(i: AgentReportInput): string {
     `Parameters: ${JSON.stringify(i.params)}`,
     `Time: ${(i.now ?? new Date()).toISOString()}`,
     '',
-    'Contract: the script defines PARAMS (optional dict) and compute(df, params) returning',
-    '{"lines": [...], "zones": [...], "horizontal_levels": [...], "markers": [...]} (see indicators/README.md).',
+    ...(strategy
+      ? [
+          'Contract: the file defines PARAMS (optional dict) and exactly one backtesting.Strategy subclass',
+          '(or STRATEGY = <class>); PARAMS are injected as class attributes (see strategies/README.md).'
+        ]
+      : [
+          'Contract: the script defines PARAMS (optional dict) and compute(df, params) returning',
+          '{"lines": [...], "zones": [...], "horizontal_levels": [...], "markers": [...]} (see indicators/README.md).'
+        ]),
     '',
     'Traceback:',
     i.traceback.trim()
