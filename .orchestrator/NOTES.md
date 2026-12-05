@@ -38,3 +38,4 @@
   - Synced round trip was 3-4s (process start + load + describe) -> q2b: persistent Python worker w/ in-memory bar cache, timeout/restart.
 - q2b perf -> 3a3dd49 (pushed 17:51 CST). Persistent worker `workshop.cli worker` (NDJSON, bar cache, 30s timeout+restart, sys.exit safe). Warm save->applied median 184ms ema 5m (55ms detect, ~30ms runner, ~150ms payload); fvg 126-193ms. Mine (clean worktree @3a3dd49): typecheck OK, vitest 97/97, pytest 46 passed / 1 failed with -x (likely worktree path artifact; re-check in main repo).
 - q3 render started 17:44 (chained after q2b), PID 55494.
+- 2026-12-05 00:18 CST: resumed after pause. q3r (resume of q3 on wip/phase2-render) launched, PID 59378, log logs/q3r.*
