@@ -47,3 +47,5 @@
 - Approved 07:58. Prompts r1_engine (Backtesting.py runner/economics/IPC), r2_ui (trade overlays, Tab B, trade log jump, smoke). r1 launched 07:59.
 - 08:56 r1 died when Mac slept (no output). WIP saved to wip/phase3-r1 9954939 (pushed). r1r resume launched under caffeinate -i.
 - r1r -> 069b022 (Backtesting.py 0.6.6, plotting stubbed). Mine 09:09-09:11: typecheck/build OK, vitest 211/211, pytest 94, smoke SMOKE_ALL_OK + SMOKE_BACKTEST_OK ema_cross 1092 trades -$21,417 180ms. Real 5m: ema_cross 1092 tr -21.4k PF0.96; fvg_retest 1994 tr -59.5k PF0.91; session_sweep 51 tr +8.1k PF1.19. FF to main, pushed, wip/phase3-r1 deleted.
+- 09:11 r2 UI launched on main (caffeinate).
+- r2 -> 2386a9f. Mine 09:31-09:34: typecheck/build OK, vitest 263/263 (31 files), pytest 94, smoke SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check); BT_OK 1092 trades painted 13 range_unchanged; BT_JUMP_OK T-547 155->155 centered; BT_ERR_OK; BT_WATCH_OK 511ms range unchanged. Screens logs/smoke-r2-*.png. Pushed. PHASE 3 COMPLETE, stopped for check-in.
