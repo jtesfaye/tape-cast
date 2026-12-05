@@ -15,6 +15,12 @@ import { chartColors, type ChartColors } from '../lib/theme'
 import { crosshairFormatter, derivePriceFormat, tickFormatter } from '../lib/format'
 
 import { centerTimeOf, nextVisibleRange } from '../lib/viewport'
+import { BarIndex } from '../chart/barIndex'
+import { buildOverlayModel, legendEntries } from '../chart/overlayModel'
+import { ERROR_DIM, OverlayLayers, type ChartLike, type SeriesLike } from '../chart/applyOverlays'
+import { setChartHandle, setOverlayStatsSource } from '../chart/chartHandle'
+import { styleLookup, useOverlayStore } from '../store/useOverlayStore'
+import { useScriptStore } from '../store/useScriptStore'
 
 function volumeData(bars: OHLCV[], c: ChartColors) {
   return bars.map((b) => ({
@@ -50,6 +56,7 @@ export function ChartView() {
   const chartRef = useRef<IChartApi | null>(null)
   const candlesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const volRef = useRef<ISeriesApi<'Histogram'> | null>(null)
+  const layersRef = useRef<OverlayLayers | null>(null)
   const shownBars = useRef<OHLCV[]>([])
   const shownEpoch = useRef(-1)
 
@@ -57,6 +64,9 @@ export function ChartView() {
   const bars = useAppStore((s) => s.bars)
   const barsTimeframe = useAppStore((s) => s.barsTimeframe)
   const dataSeq = useAppStore((s) => s.dataSeq)
+  const output = useScriptStore((s) => s.lastOutput)
+  const errored = useScriptStore((s) => s.scriptStatus.kind === 'error')
+  const layerStyles = useOverlayStore((s) => s.styles)
 
   // create once
   useEffect(() => {
@@ -82,7 +92,14 @@ export function ChartView() {
     chartRef.current = chart
     candlesRef.current = candles
     volRef.current = vol
+    layersRef.current = new OverlayLayers(chart as unknown as ChartLike, candles as unknown as SeriesLike)
+    setChartHandle(chart as unknown as ChartLike)
+    setOverlayStatsSource(() => layersRef.current?.drawnCounts() ?? { zones: 0, levels: 0 })
     return () => {
+      setChartHandle(null)
+      setOverlayStatsSource(null)
+      layersRef.current?.dispose()
+      layersRef.current = null
       chart.remove()
       chartRef.current = candlesRef.current = volRef.current = null
       shownBars.current = []
@@ -115,15 +132,19 @@ export function ChartView() {
     })
 
     if (bars.length === 0) {
+      layersRef.current?.clearLineData()
       candles.setData([])
       vol.setData([])
       shownBars.current = []
       return
     }
 
+    layersRef.current?.cancelPendingRestore() // this effect decides the viewport now
     const prev = shownBars.current
     const firstLoad = shownEpoch.current !== st.datasetEpoch || prev.length === 0
     const centerTime = firstLoad ? null : centerTimeOf(prev, ts.getVisibleLogicalRange())
+    // lines of the old timeframe must not share the time scale with the new candles (see clearLineData)
+    layersRef.current?.clearLineData()
 
     const fmt =
       st.datasetInfo?.kind === 'databento'
@@ -156,6 +177,23 @@ export function ChartView() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataSeq])
+
+  // Indicator overlays: rebuilt for the bars on screen whenever a new output arrives or the bars change, then
+  // reconciled in place (series/primitives updated by id, stale ones removed). The viewport is preserved.
+  useEffect(() => {
+    const layers = layersRef.current
+    if (!layers) return
+    const st = useAppStore.getState()
+    const model = buildOverlayModel(output, new BarIndex(st.bars.map((b) => b.time), st.barsTimeframe))
+    useOverlayStore.getState().setLegend(legendEntries(model))
+    layers.apply(model, styleLookup(useOverlayStore.getState().styles), useScriptStore.getState().scriptStatus.kind === 'error' ? ERROR_DIM : 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [output, dataSeq])
+
+  // Legend toggles / opacity sliders and the error dimming: restyle only, no data work, Python is not involved.
+  useEffect(() => {
+    layersRef.current?.restyle(styleLookup(layerStyles), errored ? ERROR_DIM : 1)
+  }, [layerStyles, errored])
 
   return <div ref={host} className="absolute inset-0" />
 }

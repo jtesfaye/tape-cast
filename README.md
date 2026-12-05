@@ -158,8 +158,48 @@ receives the change event; `loadMarketData` returns `{meta, bars}`. `IndicatorOu
 fields plus optional runner extras (`load_ms`, `total_ms`, `bar_count`, `timeframe`, `params`, `params_schema`);
 `lineStyle` on lines is an optional extension.
 
-## Phase 2.3 / 3 extension points
-- **Chart overlays** — implement `ZoneBoxPrimitive` / `RayLevelPrimitive` and the line/marker mappers against
-  `useScriptStore().lastOutput`; never call `fitContent()` on reload (spec §5).
+## Overlays on the chart (Phase 2.3)
+`ChartView` turns `useScriptStore().lastOutput` into render-ready layers for the bars on screen and reconciles them
+on the live chart (`src/renderer/chart/`):
+
+| indicator output | chart object |
+|---|---|
+| `lines` (pane `"main"`) | `LineSeries` on the main pane |
+| `lines` (any other pane name) | `LineSeries` in a sub-pane: one pane per distinct name (first-seen order), ~20% height (stretch 0.25 vs 1), removed when its last line goes away |
+| `zones` | `ZoneBoxPrimitive` (v5 `ISeriesPrimitive`, drawn behind the candles) — **one primitive per legend group** holding all its zones |
+| `horizontal_levels` | `RayLevelPrimitive` — one per group; solid/dashed/dotted, to the pane's right edge when `endTime` is null, label near the right end, and a colored price pill on the right axis for levels in view |
+| `markers` | one `createSeriesMarkers` plugin on the candle series (time-sorted) |
+
+- **Times / timeframes.** `BarIndex` maps real instants onto the loaded bars. Bars are centred on logical index *k*
+  (covering *k ± 0.5*); a zone/ray *start* maps to the left edge of the bar containing it and an *end* to the right
+  edge of its bar, so a zone keeps covering the same bars on any timeframe. Times outside the loaded range
+  extrapolate with the nominal bar length (works off-screen; the box is clipped to the pane). 1D bars use the CME
+  trade date. **Lines and markers are snapped to bar times** (lines: last value per bar; points off the loaded bars are
+  dropped) — this matters because the chart's time scale is the union of every series' timestamps.
+- **Crisp drawing.** Primitives draw in bitmap coordinates (`useBitmapCoordinateSpace`): fills and 1-device-pixel
+  borders are integer rects, rays are centred on a device pixel; box edges clipped by the pane get no border; the corner
+  label is skipped when the box is too small and sticks to the pane edge when the box starts off-screen.
+  (lightweight-charts' `logicalToCoordinate()` returns 0 for non-integer indices, so fractional edges are interpolated
+  from the two neighbouring integer indices — `primitives/project.ts`.)
+- **Reconcile, don't rebuild.** `OverlayLayers` updates line series by id (data only re-pushed when it changed),
+  primitives by group key, and removes stale ones; there is no teardown/flicker on a reload.
+- **Viewport.** On an indicator reload the visible logical range is saved, then restored after applying (and once more on
+  the next frame if a new pane shifted it); `fitContent()` is never called (`preserveViewport`, unit-tested with a fake
+  chart). A deferred restore is cancelled when the chart deliberately recenters (timeframe switch), and the
+  old-timeframe line data is emptied *before* the candles change timeframe (otherwise the doubled time scale
+  put the new range in the empty area right of the data — found by the smoke viewport assertions).
+- **Legend** (top-left, translucent, collapsible): rows per line and per *group* of zones/levels/markers, grouped by
+  label prefix (`Bullish FVG`, `Asia High 2024-03-12` → `Asia High`) with counts, an eye toggle and an opacity slider.
+  Purely renderer-side restyling (series options / primitive style / marker colors): Python is not involved. State is
+  keyed by layer id/group label, so it survives reloads of the same indicator.
+- **Errors.** A failing run shows a non-blocking toast bottom-left (headline, scrollable traceback, **Copy Traceback for
+  Agent** — clipboard text has script path, timeframe, dataset, parameters, time and the traceback — and dismiss). It
+  clears by itself on the next successful run. **The last good overlays stay on the chart, dimmed to 45%** while the
+  script is broken, so the chart never blanks out mid-edit.
+- Smoke (`npm run smoke`) checks all of this on the real chart: sub-pane lines (rsi), levels + markers (sessions),
+  zones actually painted (fvg), the viewport after every timeframe switch and after a save, and the break → toast →
+  fix → toast-cleared cycle.
+
+## Phase 3 extension points
 - **Backtest** — `python/workshop/backtest/` (stub, Backtesting.py) producing `backtest_output.json` per SPEC §4.2
   (`BacktestResultPayload`); wire `WorkspaceService.runBacktest`, the Backtest Results drawer tab and trade overlays.

@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 // per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
 // renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
-const TIMEOUT_MS = { main: 180_000, 'persist-set': 90_000, 'persist-check': 90_000 }
+const TIMEOUT_MS = { main: 240_000, 'persist-set': 90_000, 'persist-check': 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
@@ -29,7 +29,13 @@ const PASSES = [
       /^SMOKE_INDICATOR_OK tf=1h script=ema\.py status="Synced \d+ms" lines=1 /m,
       /^SMOKE_LAYOUT_OK /m,
       /^SMOKE_PERF script=perf_fvg\.py tf=5m save_to_applied_ms=\d+ /m,
-      /^SMOKE_PERF script=perf_ema\.py tf=5m save_to_applied_ms=\d+ /m
+      /^SMOKE_PERF script=perf_ema\.py tf=5m save_to_applied_ms=\d+ /m,
+      /^SMOKE_OVERLAY_OK script=rsi /m,
+      /^SMOKE_OVERLAY_OK script=sessions levels=.*Asia High.* markers=/m,
+      /^SMOKE_OVERLAY_OK script=fvg zones=.* painted=[1-9]\d*/m,
+      /^SMOKE_VIEWPORT_OK /m,
+      /^SMOKE_TOAST_OK /m,
+      /^SMOKE_TOAST_CLEARED /m
     ]
   },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },

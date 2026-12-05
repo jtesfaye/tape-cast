@@ -55,25 +55,28 @@ const indicatorWorker = new IndicatorWorkerClient({
 
 /** Smoke mode: temp copies of two example scripts that the perf pass "saves" over and over. */
 const SMOKE_SCRIPT_DIR = join(app.getPath('temp'), 'backtest-workshop-smoke-scripts')
+const SMOKE_SOURCES = { ema: 'ema.py', fvg: 'fvg.py', rsi: 'rsi.py', sessions: 'sessions_sweeps.py' }
 const smokeScripts = SMOKE
-  ? { ema: join(SMOKE_SCRIPT_DIR, 'perf_ema.py'), fvg: join(SMOKE_SCRIPT_DIR, 'perf_fvg.py') }
+  ? Object.fromEntries(Object.keys(SMOKE_SOURCES).map((k) => [k, join(SMOKE_SCRIPT_DIR, `perf_${k}.py`)])) as {
+      ema: string; fvg: string; rsi: string; sessions: string
+    }
   : null
 const smokeOriginals = new Map<string, string>()
 if (smokeScripts) {
   mkdirSync(SMOKE_SCRIPT_DIR, { recursive: true })
   for (const [key, dest] of Object.entries(smokeScripts)) {
-    copyFileSync(join(repoRoot, 'indicators', `${key}.py`), dest)
+    copyFileSync(join(repoRoot, 'indicators', SMOKE_SOURCES[key as keyof typeof SMOKE_SOURCES]), dest)
     smokeOriginals.set(dest, readFileSync(dest, 'utf8'))
   }
 }
 let smokeSaves = 0
 
 /** Re-save a smoke script the way editors do (write temp file, rename over the target). */
-function smokeTouch(path: string): void {
+function smokeTouch(path: string, broken = false): void {
   const base = smokeOriginals.get(path)
   if (base === undefined) return
   const tmp = `${path}.tmp${++smokeSaves}`
-  writeFileSync(tmp, `${base}\n# smoke save ${smokeSaves}\n`)
+  writeFileSync(tmp, broken ? 'def compute(df, params:\n' : `${base}\n# smoke save ${smokeSaves}\n`)
   renameSync(tmp, path)
 }
 
@@ -136,6 +139,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.smokeReport, async (_e, ev: SmokeEvent) => {
     if (!SMOKE) return
     if (ev.touchScript) smokeTouch(ev.touchScript)
+    if (ev.breakScript) smokeTouch(ev.breakScript, true)
     if (ev.line) console.log(ev.line)
     if (!ev.final) return
     let code = ev.final.ok ? 0 : 1
@@ -144,8 +148,10 @@ function registerIpc(): void {
       const png = join(app.getPath('temp'), `backtest-workshop-smoke${suffix}.png`)
       await mkdir(app.getPath('temp'), { recursive: true })
       // an unfocused window can hand back a stale compositor frame: force a repaint first
+      mainWindow!.show()
+      mainWindow!.moveTop()
       mainWindow!.webContents.invalidate()
-      await new Promise((r) => setTimeout(r, 500))
+      await new Promise((r) => setTimeout(r, 800))
       const img = await mainWindow!.webContents.capturePage()
       await writeFile(png, img.toPNG())
       console.log(`SMOKE_SCREENSHOT ${png}`)
@@ -172,10 +178,20 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // smoke runs often sit behind other windows: don't let the compositor throttle/stale-freeze the frame
+      backgroundThrottling: !SMOKE
     }
   })
   mainWindow = win
+  if (SMOKE) {
+    // surface renderer console lines starting with "[trace]" in the smoke log (diagnostics; electron >= 35 passes one event object)
+    win.webContents.on('console-message', (...args: unknown[]) => {
+      const a = args[0] as { message?: string } | undefined
+      const msg = a && typeof a === 'object' && 'message' in a ? a.message : String(args[2])
+      if (msg?.startsWith('[trace]')) console.log(msg)
+    })
+  }
   win.webContents.once('did-finish-load', () => indicatorWorker.warmUp()) // hide Python start-up
   win.on('closed', () => (mainWindow = null))
   const devUrl = process.env.VITE_DEV_SERVER_URL

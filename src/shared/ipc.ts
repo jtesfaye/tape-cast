@@ -46,6 +46,8 @@ export interface SmokeEvent {
   final?: { ok: boolean }
   /** smoke only: main re-saves this script atomically (temp file + rename) like an editor would */
   touchScript?: string
+  /** smoke only: main overwrites this script with a syntax error (a later touchScript restores it) */
+  breakScript?: string
 }
 
 /** Payload of the `scriptChanged` event. */

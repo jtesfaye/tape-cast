@@ -8,6 +8,7 @@ import { TopBar } from './components/TopBar'
 import { StatusBar } from './components/StatusBar'
 import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
+import { Legend } from './components/Legend'
 
 const TABS: { id: DrawerTab; label: string }[] = [
   { id: 'script', label: 'Script & Parameters' },
@@ -82,6 +83,7 @@ export function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="relative min-h-0 flex-1">
             <ChartView />
+            <Legend />
             <ChartOverlays />
           </main>
           <StatusBar />

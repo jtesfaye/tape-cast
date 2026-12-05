@@ -68,5 +68,5 @@ export interface WorkspaceService {
   onLoadProgress(cb: (p: LoadProgress) => void): Unsubscribe
   getRuntimeFlags(): Promise<RuntimeFlags>
   /** Smoke-test hook (WORKSHOP_SMOKE=1); no-op otherwise. `touchScript`: ask main to re-save that smoke script. */
-  reportSmoke(line: string, final?: { ok: boolean }, touchScript?: string): Promise<void>
+  reportSmoke(line: string, final?: { ok: boolean }, touchScript?: string, breakScript?: string): Promise<void>
 }

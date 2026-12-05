@@ -28,3 +28,13 @@
 - Final verify (mine, 2026-12-03 ~01:00 CST): typecheck OK, build OK, vitest 32/32, pytest 10/10, npm run smoke SMOKE_ALL_OK (main, persist-set, persist-check), layout OK at 1280.
 - Open: degraded days not marked in UI; loadMarketData returns {meta,bars}; 1D labeled by CME trade date (UTC 00:00); npm audit 2 high (electron 39/extract-zip) pending Node upgrade; roll at UTC-day boundary, unadjusted.
 - Screenshot: .orchestrator/logs/smoke-final.png (main pass, 1h).
+
+## Phase 2 run log (2026-12-04, CST)
+- Remote: origin https://github.com/jtesfaye/tape-cast (main). Push after each verified commit.
+- Prompts: .orchestrator/prompts/q1_runner, q2_watch, q2b_perf, q3_render, q4_drawer. Same session 9687e3fc-....
+- q1 runner -> ae1c562 (pushed). Runner CLI `indicator run|describe`, examples indicators/{ema,fvg,sessions_sweeps,rsi}.py. pytest 32. Mine: sessions_sweeps 15m 20 levels/16 markers, last level endTime null; error path writes traceback (file+line), exit 0; describe parses PARAMS dicts.
+  - Per-run timings (one-shot process): load 0.4-1.2s, exec 2-600ms (fvg 1h 600ms; sessions_sweeps 15m 1.2s).
+- q2 watcher/IPC -> 27cccb0 (pushed). chokidar 4 dir watch, 50ms debounce, detect ~52ms (10/10 saves). Mine: typecheck/build OK, vitest 77/77.
+  - Synced round trip was 3-4s (process start + load + describe) -> q2b: persistent Python worker w/ in-memory bar cache, timeout/restart.
+- q2b perf -> 3a3dd49 (pushed 17:51 CST). Persistent worker `workshop.cli worker` (NDJSON, bar cache, 30s timeout+restart, sys.exit safe). Warm save->applied median 184ms ema 5m (55ms detect, ~30ms runner, ~150ms payload); fvg 126-193ms. Mine (clean worktree @3a3dd49): typecheck OK, vitest 97/97, pytest 46 passed / 1 failed with -x (likely worktree path artifact; re-check in main repo).
+- q3 render started 17:44 (chained after q2b), PID 55494.

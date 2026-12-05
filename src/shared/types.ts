@@ -288,5 +288,5 @@ export interface RuntimeFlags {
   /** which smoke pass is running (null when not in smoke mode) */
   smokePass: SmokePass | null
   /** smoke mode only: temp copies of ema.py / fvg.py that main rewrites ("saves") for the perf measurement */
-  smokeScripts?: { ema: string; fvg: string } | null
+  smokeScripts?: { ema: string; fvg: string; rsi: string; sessions: string } | null
 }

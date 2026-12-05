@@ -3,6 +3,9 @@ import { workspace } from './services'
 import { useAppStore } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
 import { statusText } from './lib/scriptStatus'
+import { useOverlayStore } from './store/useOverlayStore'
+import { getChartHandle, getOverlayStats } from './chart/chartHandle'
+import type { LayerKind } from './chart/overlayModel'
 
 const iso = (t: number): string => new Date(t * 1000).toISOString()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -81,6 +84,120 @@ async function perfSave(scriptPath: string, label: string, limitMs: number | nul
   if (limitMs !== null && m >= limitMs) throw new SmokeFail(`${label}: save->applied median ${Math.round(m)}ms >= ${limitMs}ms`)
 }
 
+/**
+ * The real chart must show a sensible window after a timeframe switch: at least 50 bars of data on screen
+ * (guards against the viewport landing in the empty area right of the data).
+ */
+async function assertViewport(step: string): Promise<{ from: number; to: number }> {
+  await sleep(200) // let the chart settle
+  const r = getChartHandle()?.timeScale().getVisibleLogicalRange()
+  const n = useAppStore.getState().bars.length
+  if (!r) throw new SmokeFail(`viewport (${step}): no visible range`)
+  const visibleBars = Math.min(r.to, n - 1) - Math.max(r.from, 0)
+  if (visibleBars < 50) {
+    throw new SmokeFail(`viewport (${step}): only ${Math.max(0, Math.round(visibleBars))} bars on screen (range ${r.from.toFixed(1)}..${r.to.toFixed(1)}, bars ${n})`)
+  }
+  await workspace.reportSmoke(`SMOKE_VIEWPORT_STEP ${step} visible_bars=${Math.round(visibleBars)} range=${r.from.toFixed(1)}..${r.to.toFixed(1)} bars=${n}`)
+  return r
+}
+
+/** Wait (briefly) until a predicate over the overlay legend holds; the legend is filled after the real chart applied the overlays. */
+async function waitLegend(label: string, pred: (l: ReturnType<typeof useOverlayStore.getState>['legend']) => boolean, ms = 15_000) {
+  const t0 = Date.now()
+  while (!pred(useOverlayStore.getState().legend)) {
+    if (Date.now() - t0 > ms) throw new SmokeFail(`${label}: overlays not on the chart (legend=${useOverlayStore.getState().legend.map((e) => e.key).join(',')})`)
+    await sleep(50)
+  }
+}
+/** Proves the primitives really paint on the real chart (not just that they were attached). */
+async function waitPainted(label: string, pred: (s: { zones: number; levels: number }) => boolean, ms = 10_000): Promise<void> {
+  const t0 = Date.now()
+  while (!pred(getOverlayStats())) {
+    if (Date.now() - t0 > ms) throw new SmokeFail(`${label}: nothing painted on the chart (${JSON.stringify(getOverlayStats())})`)
+    await sleep(50)
+  }
+}
+const kinds = (legend: { kind: LayerKind }[], kind: LayerKind) => legend.filter((e) => e.kind === kind).length
+
+/** Real-chart rendering paths: sub-pane lines (rsi), levels + markers (sessions), zones (fvg), and the error cycle. */
+async function overlayChecks(scripts: { fvg: string; rsi: string; sessions: string }): Promise<void> {
+  const sc = useScriptStore
+  const report = (msg: string) => workspace.reportSmoke(msg)
+
+  await sc.getState().selectScript(scripts.rsi)
+  await waitIndicator('5m', 60_000)
+  await waitLegend('rsi', (l) => l.some((e) => e.kind === 'line' && e.pane === 'rsi' && e.count > 0))
+  await assertViewport('after-rsi-pane')
+  await report(`SMOKE_OVERLAY_OK script=rsi lines=${kinds(useOverlayStore.getState().legend, 'line')} pane=rsi`)
+
+  await sc.getState().selectScript(scripts.sessions)
+  await waitIndicator('5m', 60_000)
+  await waitLegend('sessions', (l) => kinds(l, 'level') >= 2 && kinds(l, 'marker') >= 1)
+  await assertViewport('after-sessions-levels-markers')
+  const lg = useOverlayStore.getState().legend
+  await waitPainted('sessions levels', (s) => s.levels > 0)
+  await report(`SMOKE_OVERLAY_OK script=sessions levels=${lg.filter((e) => e.kind === 'level').map((e) => `${e.label}x${e.count}`).join('+')} markers=${lg.filter((e) => e.kind === 'marker').map((e) => `${e.label}x${e.count}`).join('+')}`)
+
+  // zones + the error cycle on the same script
+  await sc.getState().selectScript(scripts.fvg)
+  await waitIndicator('5m', 60_000)
+  await waitLegend('fvg', (l) => kinds(l, 'zone') >= 1)
+  const zones = useOverlayStore.getState().legend.filter((e) => e.kind === 'zone')
+  await waitPainted('fvg zones', (s) => s.zones > 0)
+  await report(`SMOKE_OVERLAY_OK script=fvg zones=${zones.map((e) => `${e.label}x${e.count}`).join('+')} painted=${getOverlayStats().zones}`)
+
+  // Viewport on the REAL chart: the last bar is on screen after the overlays were applied, and an
+  // indicator reload (a save) leaves the visible range exactly where it was (spec 5: no fitContent).
+  const ts = getChartHandle()?.timeScale()
+  if (!ts) throw new SmokeFail('viewport: no chart handle')
+  const nBars = useAppStore.getState().bars.length
+  await sleep(300)
+  const before = ts.getVisibleLogicalRange()
+  if (!before || before.from > nBars - 1 || before.to < nBars - 1) {
+    throw new SmokeFail(`viewport: last bar not visible after applying overlays (range ${JSON.stringify(before)}, bars ${nBars})`)
+  }
+  const prevT = sc.getState().timings
+  await workspace.reportSmoke('', undefined, scripts.fvg) // a save -> reload
+  const tv = Date.now()
+  while (sc.getState().timings === prevT || sc.getState().scriptStatus.kind !== 'synced') {
+    if (Date.now() - tv > 20_000) throw new SmokeFail('viewport: no reload after save')
+    await sleep(25)
+  }
+  await sleep(300)
+  const after = ts.getVisibleLogicalRange()
+  if (!after || Math.abs(after.from - before.from) > 1e-6 || Math.abs(after.to - before.to) > 1e-6) {
+    throw new SmokeFail(`viewport moved on reload: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`)
+  }
+  await report(`SMOKE_VIEWPORT_OK from=${before.from.toFixed(2)} to=${before.to.toFixed(2)} bars=${nBars} unchanged_on_reload=1`)
+
+  await sleep(400)
+  await workspace.reportSmoke('', undefined, undefined, scripts.fvg) // main writes a syntax error
+  const t0 = Date.now()
+  while (sc.getState().scriptStatus.kind !== 'error') {
+    if (Date.now() - t0 > 20_000) throw new SmokeFail('toast: no error status after breaking the script')
+    await sleep(25)
+  }
+  await sleep(300)
+  const toast = document.querySelector('[data-testid="script-error-toast"]')
+  if (!toast) throw new SmokeFail('toast: error toast not shown')
+  if (kinds(useOverlayStore.getState().legend, 'zone') < 1) throw new SmokeFail('toast: last good overlays were dropped on error')
+  const text = toast.textContent ?? ''
+  if (!text.includes('Syntax error') || !text.includes('Copy Traceback for Agent')) throw new SmokeFail(`toast: unexpected content "${text.slice(0, 80)}"`)
+  await report(`SMOKE_TOAST_OK shown=1 syntax=1 overlays_kept=${kinds(useOverlayStore.getState().legend, 'zone')}`)
+
+  await sleep(400)
+  await workspace.reportSmoke('', undefined, scripts.fvg) // main restores a valid script
+  const t1 = Date.now()
+  while (sc.getState().scriptStatus.kind !== 'synced') {
+    if (Date.now() - t1 > 20_000) throw new SmokeFail('toast: script did not recover after the fix')
+    await sleep(25)
+  }
+  await sleep(300)
+  if (document.querySelector('[data-testid="script-error-toast"]')) throw new SmokeFail('toast: still shown after a successful run')
+  await report('SMOKE_TOAST_CLEARED ok=1')
+  if (!document.querySelector('[data-testid="legend"]')) throw new SmokeFail('legend not rendered')
+}
+
 /** The 48px top bar must fit the window: nothing clipped, nothing wrapped. */
 function layoutProblem(): string | null {
   const header = document.querySelector('header')
@@ -135,12 +252,16 @@ async function passMain(): Promise<void> {
   // Save -> overlays-applied latency through the real watcher + persistent worker (warm, 5m default window).
   const scripts = (await workspace.getRuntimeFlags()).smokeScripts
   if (!scripts) throw new SmokeFail('no smoke scripts provided by main')
+  await assertViewport('1h-after-switch-from-5m')
   void st().setTimeframe('5m')
   await waitRendered('5m', 80_000)
+  await assertViewport('5m-after-switch-from-1h')
   // Target is < 400 ms (printed above for every run). The assertion is only a regression guard (the old
   // one-process-per-run path took 3-4 s): wall-clock numbers swing with machine load.
   await perfSave(scripts.fvg, 'perf_fvg.py', PERF_GUARD_MS)
   await perfSave(scripts.ema, 'perf_ema.py', PERF_GUARD_MS)
+  await assertViewport('5m-after-perf-reloads')
+  await overlayChecks(scripts)
 }
 
 /** Pass 2: change theme + timeframe via the store, confirm main stored them, quit. */
