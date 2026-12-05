@@ -9,6 +9,7 @@ import type {
   PickKind,
   Result,
   RunIndicatorRequest,
+  ScriptEntry,
   RuntimeFlags,
   ScriptChangeEvent,
   ScriptDescription,
@@ -30,6 +31,8 @@ export const IPC = {
   describeScript: 'workspace:describeScript',
   pickScript: 'workspace:pickScript',
   readScriptText: 'workspace:readScriptText',
+  listScripts: 'workspace:listScripts',
+  writeClipboard: 'workspace:writeClipboard',
   /** main -> renderer events */
   loadProgress: 'workspace:loadProgress',
   scriptChanged: 'workspace:scriptChanged'
@@ -48,6 +51,10 @@ export interface SmokeEvent {
   touchScript?: string
   /** smoke only: main overwrites this script with a syntax error (a later touchScript restores it) */
   breakScript?: string
+  /** smoke only: main reads the system clipboard and prints SMOKE_CLIPBOARD_OK / SMOKE_FAIL */
+  checkClipboard?: boolean
+  /** smoke only: capture the window to $TMPDIR/backtest-workshop-smoke-<name>.png and print SMOKE_SCREENSHOT */
+  screenshot?: string
 }
 
 /** Payload of the `scriptChanged` event. */
@@ -73,4 +80,6 @@ export interface WorkshopBridge {
   describeScript(scriptPath: string): Promise<Result<ScriptDescription>>
   pickScript(): Promise<string | null>
   readScriptText(scriptPath: string): Promise<Result<string>>
+  listScripts(): Promise<ScriptEntry[]>
+  writeClipboard(text: string): Promise<void>
 }

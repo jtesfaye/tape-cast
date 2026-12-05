@@ -172,6 +172,12 @@ export interface ScriptChangeEvent {
   detectLatencyMs: number
 }
 
+/** An indicator script offered by the picker (indicators/*.py of the repo). */
+export interface ScriptEntry {
+  path: string
+  name: string
+}
+
 export type ThemeName = 'dark' | 'light'
 /** 'auto' = the loader's default window for the timeframe. */
 export type RangePreset = 'auto' | '30d' | '90d' | '1y' | 'all'
@@ -281,12 +287,12 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErro
 
 export type PickKind = 'file' | 'folder'
 
-export type SmokePass = 'main' | 'persist-set' | 'persist-check'
+export type SmokePass = 'main' | 'indicators' | 'persist-set' | 'persist-check'
 
 export interface RuntimeFlags {
   smoke: boolean
   /** which smoke pass is running (null when not in smoke mode) */
   smokePass: SmokePass | null
   /** smoke mode only: temp copies of ema.py / fvg.py that main rewrites ("saves") for the perf measurement */
-  smokeScripts?: { ema: string; fvg: string; rsi: string; sessions: string } | null
+  smokeScripts?: { ema: string; fvg: string; rsi: string; sessions: string; demo: string } | null
 }

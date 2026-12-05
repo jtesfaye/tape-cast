@@ -40,12 +40,18 @@ If the volume isn't mounted the app shows a non-blocking message; use **Open fil
 **Open folder…** (a Databento dir) in the dataset menu instead.
 
 ### Smoke test (`npm run smoke`)
-Builds, then launches the app three times with `WORKSHOP_SMOKE=1` (each with a 90 s timeout, isolated `userData`):
+Builds, then launches the app four times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
 1. **main** – loads the default dataset at 5m then 1h through the normal renderer → service → Python path, checks the
-   48px top bar isn't clipped/wrapped, prints `SMOKE_OK bars=… first=… last=… tf=…` and `SMOKE_LAYOUT_OK`, writes
-   `$TMPDIR/backtest-workshop-smoke.png`.
-2. **persist-set** – sets theme=light and timeframe=15m through the store.
-3. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
+   48px top bar isn't clipped/wrapped and that the Auto-Reload label reads exactly "Auto-Reload", prints
+   `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
+   every overlay kind and the viewport after each timeframe switch, writes `$TMPDIR/backtest-workshop-smoke.png`.
+2. **indicators** – the combined `demo_all.py` (a temp copy) on 5m, zoomed to a recent window: `SMOKE_IND_OK` (counts of
+   lines/zones/levels/markers/panes), the drawer's parameter panel and source viewer, typing into a parameter field
+   (`SMOKE_PARAMS_OK`), a real file save with detection latency, round trip and an unchanged viewport
+   (`SMOKE_WATCH_OK`), then a syntax error: status, toast, highlighted line, clipboard content (`SMOKE_CLIPBOARD_OK`,
+   `SMOKE_ERR_OK`) and recovery (`SMOKE_ERR_RECOVERED`). Screenshots: `…-smoke-indicators.png`, `…-smoke-error.png`.
+3. **persist-set** – sets theme=light and timeframe=15m through the store.
+4. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
 
 The smoke `userData` folder is reset before and after. `npm run smoke -- --size=1024x720` exercises a narrow window.
 
@@ -90,10 +96,36 @@ Details live in `python/README.md`; the essentials:
 - **Settings** (theme, last dataset, timeframe, range preset, drawer state) are stored by the main process in
   `<userData>/settings.json`, not localStorage.
 
-## Indicator scripts (Phase 2)
-Implemented so far: the Python runner (`python -m workshop.cli indicator run|describe`, see `indicators/README.md`),
-example scripts in `indicators/`, and the app wiring below. **Not yet:** drawing the overlays on the chart and the
-parameter/script UI in the drawer (next steps).
+## Using indicators (Phase 2)
+
+1. **Pick a script.** Click the script pill in the top bar (filename + status dot): the menu lists every
+   `indicators/*.py` of the repo plus **Open file… (any .py)**. The choice is remembered across launches, and picking a
+   script re-reads its parameters and re-runs it. First launch uses `indicators/ema.py`. Try `demo_all.py`: it shows
+   every overlay kind at once (EMA line, fair value gap zones, Asia high/low rays, sweep markers, RSI sub-pane).
+2. **Edit it anywhere.** Open the script in any editor — or let an AI agent edit it. On every save (atomic
+   temp-file-and-rename saves included) the app notices within ~55 ms, runs the script on the bars currently on the chart
+   and redraws the overlays **without moving your zoom/scroll**. Auto-Reload (top bar checkbox, default on) controls
+   this; **Run Indicator** or **Cmd/Ctrl+R** runs it on demand (works with Auto-Reload off).
+3. **Drawer → Script & Parameters.** Shows the script path, a **parameter panel** generated from the script's `PARAMS`
+   (int/float: slider + number field with min/max/step; bool: checkbox; choice: select; text: text field — a ● marks
+   values that differ from the default, **Reset to defaults** clears them), and the script's **source**, read-only with
+   Python syntax highlighting and line numbers, updating live as the file changes. Parameter edits re-run the
+   indicator (debounced 200 ms) and are remembered per script. PARAMS edits in the file show up in the panel too.
+4. **Chart legend** (top-left): one row per line and per *group* of zones/levels/markers (e.g. "Bullish FVG ×22") with an
+   eye toggle and an opacity slider; purely visual, nothing is re-run.
+5. **When the script breaks** (syntax error, exception, bad output, timeout): the pill turns red (**Syntax Error** /
+   **Runtime Error**), a toast appears bottom-left with the traceback, the **offending line is highlighted** in the
+   drawer's source view, and the last good overlays stay on the chart, dimmed. **Copy Traceback for Agent** copies a
+   report (script path, timeframe, dataset, parameters, time, full traceback) for pasting to Claude Code / Cursor. The
+   toast and highlight clear on the next successful run.
+
+The script contract (`PARAMS` + `compute(df, params)` → `lines` / `zones` / `horizontal_levels` / `markers`), the PARAMS
+spec forms and the example scripts are documented in `indicators/README.md`. Example scripts: `ema.py`, `fvg.py`,
+`sessions_sweeps.py`, `rsi.py`, `demo_all.py`.
+
+### Under the hood
+The Python runner (`python -m workshop.cli indicator run|describe`, see `indicators/README.md`), the persistent worker,
+the watcher and the chart rendering are described below.
 
 **Flow.** `useScriptStore` (renderer) → `WorkspaceService.watchScript / runIndicator / describeScript / pickScript /
 readScriptText` → preload → main (`ScriptWatcher` + `IndicatorWorkerClient`) → a **persistent Python worker**
@@ -135,7 +167,7 @@ precision + 2 guard digits (NQ: 4 decimals).
   arriving while one executes lets the old one finish and **drops its result**; if the old one is still running after
   2 s the worker is killed and restarted so the newest run is not stuck behind it. `describe` requests are never dropped.
 
-**Status pill** (top bar): script filename (click to pick another `.py`) + dot + `Idle` | `Running...` |
+**Status pill** (top bar): script filename (click: picker menu, see above) + dot + `Idle` | `Running...` |
 `Synced 42ms` | `Syntax Error` | `Runtime Error` (Syntax Error when the traceback's last line is
 SyntaxError/IndentationError/TabError). The text is shown at ≥ 1280 px; below that only the dot (tooltip has the rest).
 **`Synced N ms` is the round trip**: from the file's mtime (for saves; for other triggers from the click/param
@@ -157,6 +189,22 @@ objects; a columnar wire format would roughly halve it if ever needed.
 receives the change event; `loadMarketData` returns `{meta, bars}`. `IndicatorOutputPayload.meta` has the three spec
 fields plus optional runner extras (`load_ms`, `total_ms`, `bar_count`, `timeframe`, `params`, `params_schema`);
 `lineStyle` on lines is an optional extension.
+
+**Other deviations from the spec's Phase 2 description:**
+- **Latency numbers.** The spec's mock shows "Synced 42ms". Here the status is the honest *round trip* (file mtime →
+  output applied in the store); the Python-side part (`meta.total_ms`) and the save → detect latency (~55 ms, debounce
+  included) are kept separately in `useScriptStore().timings`. Typical warm values are 120–300 ms for the simple
+  examples; `demo_all.py` runs four scripts (~0.3–0.5 s compute, two 23k-point lines) and takes about 0.6–1.4 s end to
+  end on a busy machine. The "100 ms" detection target is met (~55 ms); end-to-end below 100 ms is not realistic with a
+  Python subprocess, JSON transport and a chart redraw.
+- **Script viewer is read-only** (the spec allows an embedded editor *or* a live read-only viewer): editing happens in
+  your editor / agent; the viewer is a small built-in Python highlighter (no Monaco).
+- **`PARAMS` spec dicts** (`default/min/max/step/choices/label`) and `lineStyle` on lines are additions to the spec's
+  contract; plain `PARAMS = {"length": 20}` values keep working.
+- **Clipboard** goes through `navigator.clipboard` and falls back to the host (Electron) clipboard, because the web API
+  refuses when the window is not focused.
+- **Smoke** (`npm run smoke`, four passes: `main`, `indicators`, `persist-set`, `persist-check`) drives the real app,
+  prints `SMOKE_*` lines and writes screenshots to `$TMPDIR/backtest-workshop-smoke-{,indicators,error}.png`.
 
 ## Overlays on the chart (Phase 2.3)
 `ChartView` turns `useScriptStore().lastOutput` into render-ready layers for the bars on screen and reconciles them

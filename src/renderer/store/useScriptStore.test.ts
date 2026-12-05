@@ -338,3 +338,71 @@ describe('script selection', () => {
     expect(useScriptStore.getState().scriptStatus).toMatchObject({ kind: 'error', errorType: 'syntax' })
   })
 })
+
+describe('script viewer / params panel support', () => {
+  async function ready() {
+    await useScriptStore.getState().init()
+    await useScriptStore.getState().whenIdle()
+    ws.runIndicator.mockClear()
+    ws.describeScript.mockClear()
+  }
+
+  it('every file change bumps scriptRevision (the viewer re-reads the file), also with Auto-Reload off', async () => {
+    await ready()
+    const rev0 = useScriptStore.getState().scriptRevision
+    fileChange!(change())
+    expect(useScriptStore.getState().scriptRevision).toBe(rev0 + 1)
+    useScriptStore.getState().setAutoReload(false)
+    fileChange!(change({ seq: 2 }))
+    expect(useScriptStore.getState().scriptRevision).toBe(rev0 + 2)
+    await useScriptStore.getState().whenIdle()
+  })
+
+  it('Auto-Reload off: a file change re-describes (PARAMS may have changed) instead of running', async () => {
+    await ready()
+    useScriptStore.getState().setAutoReload(false)
+    const newSchema: ParamSpecInfo[] = [{ ...schema[0], name: 'period', label: 'Period' }]
+    ws.describeScript.mockResolvedValueOnce({ script_name: 'ema.py', params: newSchema, error: null })
+    fileChange!(change())
+    await vi.waitFor(() => expect(useScriptStore.getState().paramsSchema.map((p) => p.name)).toEqual(['period']))
+    expect(ws.describeScript).toHaveBeenCalledTimes(1)
+    expect(ws.runIndicator).not.toHaveBeenCalled()
+  })
+
+  it('Auto-Reload on: no extra describe on a file change (the run reports the schema)', async () => {
+    await ready()
+    fileChange!(change())
+    await useScriptStore.getState().whenIdle()
+    expect(ws.describeScript).not.toHaveBeenCalled()
+    expect(ws.runIndicator).toHaveBeenCalledTimes(1)
+  })
+
+  it('Auto-Reload off: fixing a broken script clears the stale error status', async () => {
+    await ready()
+    useScriptStore.getState().setAutoReload(false)
+    ws.describeScript.mockResolvedValueOnce({ script_name: 'ema.py', params: [], error: 'Traceback\nSyntaxError: x' })
+    fileChange!(change())
+    await vi.waitFor(() => expect(useScriptStore.getState().scriptStatus.kind).toBe('error'))
+    ws.describeScript.mockResolvedValueOnce({ script_name: 'ema.py', params: schema, error: null })
+    fileChange!(change({ seq: 2 }))
+    await vi.waitFor(() => expect(useScriptStore.getState().scriptStatus.kind).toBe('idle'))
+  })
+
+  it('timings carry the write time and the apply time (smoke measures save -> rendered from them)', async () => {
+    await ready()
+    const mtimeMs = Date.now() - 100
+    fileChange!(change({ mtimeMs }))
+    await useScriptStore.getState().whenIdle()
+    const t = useScriptStore.getState().timings!
+    expect(t.writeAt).toBe(mtimeMs)
+    expect(t.appliedAt - t.writeAt).toBe(t.roundTripMs)
+  })
+
+  it('selecting a script bumps the revision', async () => {
+    await ready()
+    const rev0 = useScriptStore.getState().scriptRevision
+    await useScriptStore.getState().selectScript('/x/rsi.py')
+    expect(useScriptStore.getState().scriptRevision).toBeGreaterThan(rev0)
+    await useScriptStore.getState().whenIdle()
+  })
+})

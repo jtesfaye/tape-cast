@@ -395,3 +395,60 @@ def test_unknown_param_on_real_example(tmp_path):
 def test_sessions_on_daily_returns_nothing_not_error(tmp_path):
     p = run(tmp_path, EXAMPLES / "sessions_sweeps.py", REAL_SOURCE, "1D")
     assert p["meta"]["error"] is None and p["overlays"]["horizontal_levels"] == []
+
+
+# ---------------- demo_all: every overlay kind in one script ----------------
+
+def test_demo_all_describe_merges_prefixed_params(tmp_path):
+    out = tmp_path / "d.json"
+    assert main(["indicator", "describe", "--script", str(EXAMPLES / "demo_all.py"), "--out", str(out)]) == 0
+    d = json.loads(out.read_text())
+    assert d["error"] is None
+    names = [p["name"] for p in d["params"]]
+    assert len(names) == len(set(names)) == 13
+    assert {n.split("_")[0] for n in names} == {"ema", "fvg", "sess", "rsi"}
+    by = {p["name"]: p for p in d["params"]}
+    assert by["rsi_length"]["label"].startswith("RSI:") and by["sess_asia_start_hour"]["type"] == "choice"
+
+
+@needs_data
+def test_demo_all_shows_every_overlay_kind_on_real_data(tmp_path, real_bars):
+    bars, _ = real_bars
+    p = run(tmp_path, EXAMPLES / "demo_all.py", REAL_SOURCE, "5m")
+    _check_schema(p, bars)
+    ov = p["overlays"]
+    assert {ln["pane"] for ln in ov["lines"]} == {"main", "rsi"} and len(ov["lines"]) == 4
+    assert len(ov["zones"]) > 0 and len(ov["horizontal_levels"]) == 20 and len(ov["markers"]) > 0
+    assert [lv["endTime"] for lv in ov["horizontal_levels"]].count(None) == 2  # rays to the right edge
+    assert len({x["id"] for x in ov["lines"]}) == 4  # ids stay unique after merging
+    q = run(tmp_path, EXAMPLES / "demo_all.py", REAL_SOURCE, "5m", name="q.json",
+            extra=["--params-json", '{"ema_length": 50, "fvg_max_zones": 5, "sess_max_sessions": 2}'])
+    assert q["meta"]["error"] is None and len(q["overlays"]["zones"]) == 5 and len(q["overlays"]["horizontal_levels"]) == 4
+    assert q["overlays"]["lines"][0]["name"] == "50 EMA"
+
+
+def test_demo_all_works_from_a_copied_folder_and_picks_up_sibling_edits(tmp_path, csv_source):
+    import shutil
+    d = tmp_path / "demo"
+    d.mkdir()
+    for f in ("demo_all.py", "ema.py", "fvg.py", "sessions_sweeps.py", "rsi.py"):
+        shutil.copy(EXAMPLES / f, d / f)
+    a = run(tmp_path, d / "demo_all.py", csv_source, "1m")
+    assert a["meta"]["error"] is None and a["overlays"]["lines"][0]["name"] == "20 EMA"
+    (d / "ema.py").write_text((d / "ema.py").read_text().replace('f"{n} EMA"', 'f"{n} MA"'))
+    b = run(tmp_path, d / "demo_all.py", csv_source, "1m", name="b.json")
+    assert b["overlays"]["lines"][0]["name"] == "20 MA"  # the sibling is re-read on every run
+    (d / "ema.py").unlink()
+    c = run(tmp_path, d / "demo_all.py", csv_source, "1m", name="c.json")
+    assert "needs ema.py next to it" in c["meta"]["error"]  # clear error, exit code 0
+
+
+def test_demo_all_sibling_error_points_at_the_sibling_file(tmp_path, csv_source):
+    import shutil
+    d = tmp_path / "demo"
+    d.mkdir()
+    for f in ("demo_all.py", "ema.py", "fvg.py", "sessions_sweeps.py", "rsi.py"):
+        shutil.copy(EXAMPLES / f, d / f)
+    (d / "rsi.py").write_text("PARAMS = {}\ndef compute(df, params):\n    raise RuntimeError('rsi broke')\n")
+    p = run(tmp_path, d / "demo_all.py", csv_source, "1m")
+    assert "RuntimeError: rsi broke" in p["meta"]["error"] and str(d / "rsi.py") in p["meta"]["error"]

@@ -50,3 +50,33 @@ body {
 button:not(:disabled) {
   cursor: pointer;
 }
+
+/* Python syntax colors for the script viewer (dark default, light override) */
+:root {
+  --tok-keyword: #c792ea;
+  --tok-builtin: #5fb3d4;
+  --tok-string: #8fbf7f;
+  --tok-number: #e6a35c;
+  --tok-comment: #6b7588;
+  --tok-decorator: #d9c26a;
+  --tok-def: #6ea8fe;
+  --tok-op: #9aa3b2;
+}
+:root.light {
+  --tok-keyword: #8a3fb5;
+  --tok-builtin: #1f7a99;
+  --tok-string: #3a7d2a;
+  --tok-number: #b3601a;
+  --tok-comment: #7a8394;
+  --tok-decorator: #8a6f10;
+  --tok-def: #1f5fc4;
+  --tok-op: #5d6676;
+}
+.tok-keyword { color: var(--tok-keyword); }
+.tok-builtin { color: var(--tok-builtin); }
+.tok-string { color: var(--tok-string); }
+.tok-number { color: var(--tok-number); }
+.tok-comment { color: var(--tok-comment); font-style: italic; }
+.tok-decorator { color: var(--tok-decorator); }
+.tok-def { color: var(--tok-def); }
+.tok-op { color: var(--tok-op); }

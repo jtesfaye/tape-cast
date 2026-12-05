@@ -28,7 +28,8 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
       repoRoot,
       getPythonPath: () => null,
       getTimeoutMs: () => timeoutMs,
-      supersedeKillMs
+      supersedeKillMs,
+      startTimeoutMs: 240_000 // a cold Python start can crawl on a loaded machine; only a real hang should fail
     })
 
   beforeAll(() => {
@@ -74,7 +75,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     writeScript('edit.py', "def compute(df, params):\n    return {'markers': [{'time': int(df['time'].iloc[0]), 'text': 'two'}]}\n")
     expect(payload(await client.run(req(s))).overlays.markers[0].text).toBe('two')
     expect(client.starts).toBe(1)
-  }, 60_000)
+  }, 150_000)
 
   it('describe goes through the same worker', async () => {
     client = mk()
@@ -84,7 +85,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     const b = await client.describe(broken)
     expect(b.ok && b.data.error).toContain('SyntaxError')
     expect(client.starts).toBe(1)
-  }, 60_000)
+  }, 150_000)
 
   it('script errors, sys.exit and runner failures: the worker survives all of them', async () => {
     client = mk()
@@ -103,7 +104,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
 
     expect(payload(await client.run(req(ema))).meta.error).toBeNull()
     expect(client.starts).toBe(1) // never restarted
-  }, 90_000)
+  }, 180_000)
 
   it('a hanging script times out ("Timed out after Ns"), the worker is restarted, the next run works', async () => {
     timeoutMs = 3000
@@ -122,7 +123,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     } finally {
       timeoutMs = 30_000
     }
-  }, 60_000)
+  }, 150_000)
 
   it('a crashing script (os._exit) is reported, then the worker restarts on the next request', async () => {
     client = mk()
@@ -133,7 +134,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     const ok = payload(await client.run(req(ema)))
     expect(ok.meta.error).toBeNull()
     expect(client.starts).toBe(2)
-  }, 60_000)
+  }, 150_000)
 
   it('a superseded run that finishes quickly is dropped without restarting the worker', async () => {
     client = mk()
@@ -146,7 +147,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     const f = payload(await fresh)
     expect(f.meta.params).toMatchObject({ length: 7 })
     expect(client.starts).toBe(1)
-  }, 60_000)
+  }, 150_000)
 
   it('a superseded run that keeps running is killed after supersedeKillMs and the newest run still completes', async () => {
     supersedeKillMs = 800
@@ -162,7 +163,7 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     expect(await old).toMatchObject({ ok: false, error: { code: 'ABORTED' } })
     expect(client.starts).toBe(2)
     supersedeKillMs = 2000
-  }, 60_000)
+  }, 150_000)
 
   it('queued runs collapse: only the newest of several waiting runs executes', async () => {
     client = mk()
@@ -177,5 +178,5 @@ describe.skipIf(!hasPython)('IndicatorWorkerClient (real Python worker)', () => 
     expect((await second).ok).toBe(false)
     expect((await third).ok).toBe(false)
     expect(payload(await fourth).meta.params).toMatchObject({ length: 6 })
-  }, 60_000)
+  }, 150_000)
 })

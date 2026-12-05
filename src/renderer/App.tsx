@@ -9,6 +9,7 @@ import { StatusBar } from './components/StatusBar'
 import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
 import { Legend } from './components/Legend'
+import { ScriptPanel } from './components/ScriptPanel'
 
 const TABS: { id: DrawerTab; label: string }[] = [
   { id: 'script', label: 'Script & Parameters' },
@@ -33,9 +34,7 @@ function Drawer() {
           </button>
         ))}
       </div>
-      <div className="flex-1 p-3 text-muted">
-        {drawerTab === 'script' ? 'No script loaded.' : 'No backtest results yet.'}
-      </div>
+      {drawerTab === 'script' ? <ScriptPanel /> : <div className="flex-1 p-3 text-muted">No backtest results yet.</div>}
     </aside>
   )
 }

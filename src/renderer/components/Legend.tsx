@@ -13,7 +13,7 @@ function Row({ entry }: { entry: LegendEntry }) {
   const setVisible = useOverlayStore((s) => s.setVisible)
   const setOpacity = useOverlayStore((s) => s.setOpacity)
   return (
-    <div className="flex items-center gap-1.5 py-0.5" data-testid={`legend-row-${entry.key}`}>
+    <div className="flex items-center gap-1.5 py-px" data-testid={`legend-row-${entry.key}`}>
       <button
         onClick={() => setVisible(entry.key, !style.visible)}
         className="w-4 shrink-0 text-center text-muted hover:text-fg"
@@ -39,7 +39,7 @@ function Row({ entry }: { entry: LegendEntry }) {
         step={0.05}
         value={style.opacity}
         onChange={(e) => setOpacity(entry.key, Number(e.target.value))}
-        className="h-1 w-14 shrink-0 accent-accent"
+        className="h-1 w-12 shrink-0 accent-accent"
         title={`Opacity ${Math.round(style.opacity * 100)}%`}
         aria-label={`Opacity of ${entry.label}`}
       />
@@ -59,7 +59,7 @@ export function Legend() {
   if (legend.length === 0) return null
   return (
     <div
-      className="absolute left-2 top-2 z-10 w-64 max-w-[40%] select-none rounded border border-border bg-panel/80 text-[11px] shadow backdrop-blur"
+      className="absolute left-2 top-2 z-10 w-60 max-w-[40%] select-none rounded border border-border bg-panel/80 text-[11px] shadow backdrop-blur"
       data-testid="legend"
     >
       <button
@@ -71,12 +71,12 @@ export function Legend() {
         <span>{collapsed ? '▸' : '▾'}</span>
       </button>
       {!collapsed && (
-        <div className="max-h-72 overflow-y-auto px-2 pb-1.5">
+        <div className="max-h-[60vh] overflow-y-auto px-2 pb-1">
           {SECTIONS.map(({ kind, title }) => {
             const rows = legend.filter((e) => e.kind === kind)
             if (rows.length === 0) return null
             return (
-              <div key={kind} className="mt-1">
+              <div key={kind} className="mt-0.5">
                 <div className="text-[10px] uppercase tracking-wide text-muted">{title}</div>
                 {rows.map((e) => (
                   <Row key={e.key} entry={e} />

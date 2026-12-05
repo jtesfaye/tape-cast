@@ -20,6 +20,8 @@ export interface IndicatorWorkerOptions {
   getTimeoutMs: () => number
   /** a superseded run that has not finished after this long gets its worker killed + restarted */
   supersedeKillMs?: number
+  /** bound on Python start-up (until the worker says "ready"); default 60 s */
+  startTimeoutMs?: number
   spawnFn?: SpawnFn
   log?: (msg: string) => void
 }
@@ -250,7 +252,7 @@ export class IndicatorWorkerClient {
   private armTimer(task: Task): void {
     if (task.timer) clearTimeout(task.timer)
     const timeoutMs = Math.max(1000, this.opts.getTimeoutMs())
-    const ms = this.ready ? timeoutMs : Math.max(timeoutMs, START_TIMEOUT_MS)
+    const ms = this.ready ? timeoutMs : Math.max(timeoutMs, this.opts.startTimeoutMs ?? START_TIMEOUT_MS)
     task.timer = setTimeout(() => this.onTimeout(task, Math.round(ms / 1000)), ms)
   }
 

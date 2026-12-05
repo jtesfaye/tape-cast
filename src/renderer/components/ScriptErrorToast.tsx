@@ -52,7 +52,7 @@ export function ScriptErrorToast() {
           ✕
         </button>
       </div>
-      <pre className="mt-2 max-h-48 select-text overflow-auto whitespace-pre-wrap rounded bg-bg/60 p-2 text-[11px] text-muted">
+      <pre className="mt-2 max-h-32 select-text overflow-auto whitespace-pre-wrap rounded bg-bg/60 p-2 text-[11px] text-muted">
         {status.traceback.trim()}
       </pre>
       <div className="mt-2 flex items-center gap-2">

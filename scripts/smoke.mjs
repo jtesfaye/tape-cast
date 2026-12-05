@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 // per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
 // renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
-const TIMEOUT_MS = { main: 240_000, 'persist-set': 90_000, 'persist-check': 90_000 }
+const TIMEOUT_MS = { main: 240_000, indicators: 240_000, 'persist-set': 90_000, 'persist-check': 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
@@ -36,6 +36,17 @@ const PASSES = [
       /^SMOKE_VIEWPORT_OK /m,
       /^SMOKE_TOAST_OK /m,
       /^SMOKE_TOAST_CLEARED /m
+    ]
+  },
+  {
+    name: 'indicators',
+    expect: [
+      /^SMOKE_IND_OK lines=[4-9]\d* zones=[1-9]\d* levels=[1-9]\d* markers=[1-9]\d* panes=[2-9] exec_ms=\d+ total_ms=\d+ /m,
+      /^SMOKE_PARAMS_OK /m,
+      /^SMOKE_WATCH_OK detect_ms=\d+ roundtrip_ms=\d+ range_before=(\S+) range_after=\1 /m,
+      /^SMOKE_CLIPBOARD_OK length=\d+ script=1 params=1 traceback=1/m,
+      /^SMOKE_ERR_OK status="Syntax Error" toast=1 error_line=\d+ viewer_highlight=1 copy=ok /m,
+      /^SMOKE_ERR_RECOVERED status="Synced \d+ms" /m
     ]
   },
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
@@ -92,5 +103,5 @@ try {
 } finally {
   reset()
 }
-if (allOk) console.log('SMOKE_ALL_OK (main, persist-set, persist-check)')
+if (allOk) console.log('SMOKE_ALL_OK (main, indicators, persist-set, persist-check)')
 process.exit(allOk ? 0 : 1)

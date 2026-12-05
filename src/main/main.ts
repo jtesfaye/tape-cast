@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { IPC, type SmokeEvent } from '../shared/ipc'
 import type {
@@ -9,6 +9,7 @@ import type {
   PickKind,
   Result,
   RunIndicatorRequest,
+  ScriptEntry,
   SmokePass,
   Timeframe
 } from '../shared/types'
@@ -56,18 +57,29 @@ const indicatorWorker = new IndicatorWorkerClient({
 /** Smoke mode: temp copies of two example scripts that the perf pass "saves" over and over. */
 const SMOKE_SCRIPT_DIR = join(app.getPath('temp'), 'backtest-workshop-smoke-scripts')
 const SMOKE_SOURCES = { ema: 'ema.py', fvg: 'fvg.py', rsi: 'rsi.py', sessions: 'sessions_sweeps.py' }
+// the combined demo lives in its own folder together with the scripts it composes (it loads its siblings by path)
+const SMOKE_DEMO_DIR = join(SMOKE_SCRIPT_DIR, 'demo')
 const smokeScripts = SMOKE
-  ? Object.fromEntries(Object.keys(SMOKE_SOURCES).map((k) => [k, join(SMOKE_SCRIPT_DIR, `perf_${k}.py`)])) as {
-      ema: string; fvg: string; rsi: string; sessions: string
+  ? {
+      ...(Object.fromEntries(Object.keys(SMOKE_SOURCES).map((k) => [k, join(SMOKE_SCRIPT_DIR, `perf_${k}.py`)])) as {
+        ema: string; fvg: string; rsi: string; sessions: string
+      }),
+      demo: join(SMOKE_DEMO_DIR, 'demo_all.py')
     }
   : null
 const smokeOriginals = new Map<string, string>()
 if (smokeScripts) {
   mkdirSync(SMOKE_SCRIPT_DIR, { recursive: true })
   for (const [key, dest] of Object.entries(smokeScripts)) {
+    if (key === 'demo') continue
     copyFileSync(join(repoRoot, 'indicators', SMOKE_SOURCES[key as keyof typeof SMOKE_SOURCES]), dest)
     smokeOriginals.set(dest, readFileSync(dest, 'utf8'))
   }
+  mkdirSync(SMOKE_DEMO_DIR, { recursive: true })
+  for (const f of ['demo_all.py', ...Object.values(SMOKE_SOURCES)]) {
+    copyFileSync(join(repoRoot, 'indicators', f), join(SMOKE_DEMO_DIR, f))
+  }
+  smokeOriginals.set(smokeScripts.demo, readFileSync(smokeScripts.demo, 'utf8'))
 }
 let smokeSaves = 0
 
@@ -78,6 +90,19 @@ function smokeTouch(path: string, broken = false): void {
   const tmp = `${path}.tmp${++smokeSaves}`
   writeFileSync(tmp, broken ? 'def compute(df, params:\n' : `${base}\n# smoke save ${smokeSaves}\n`)
   renameSync(tmp, path)
+}
+
+/** Capture the window to a PNG. An unfocused window can hand back a stale compositor frame: raise + repaint first. */
+async function capturePng(name: string): Promise<string> {
+  const png = join(app.getPath('temp'), `backtest-workshop-smoke${name ? `-${name}` : ''}.png`)
+  await mkdir(app.getPath('temp'), { recursive: true })
+  mainWindow!.show()
+  mainWindow!.moveTop()
+  mainWindow!.webContents.invalidate()
+  await new Promise((r) => setTimeout(r, 800))
+  const img = await mainWindow!.webContents.capturePage()
+  await writeFile(png, img.toPNG())
+  return png
 }
 
 function registerIpc(): void {
@@ -108,6 +133,20 @@ function registerIpc(): void {
     }
     const r = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts)
     return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  ipcMain.handle(IPC.writeClipboard, (_e, text: string) => {
+    if (typeof text === 'string' && text.length < 1_000_000) clipboard.writeText(text)
+  })
+  ipcMain.handle(IPC.listScripts, async (): Promise<ScriptEntry[]> => {
+    const dir = join(repoRoot, 'indicators')
+    try {
+      return (await readdir(dir))
+        .filter((n) => n.endsWith('.py') && !n.startsWith('.') && !n.startsWith('_'))
+        .sort()
+        .map((n) => ({ path: join(dir, n), name: n }))
+    } catch {
+      return []
+    }
   })
   ipcMain.handle(IPC.readScriptText, async (_e, path: string): Promise<Result<string>> => {
     try {
@@ -141,20 +180,24 @@ function registerIpc(): void {
     if (ev.touchScript) smokeTouch(ev.touchScript)
     if (ev.breakScript) smokeTouch(ev.breakScript, true)
     if (ev.line) console.log(ev.line)
+    if (ev.checkClipboard) {
+      const t = clipboard.readText()
+      const ok = t.includes('Script: ') && t.includes('Parameters: ') && t.includes('Traceback:') && t.includes('File "')
+      console.log(ok ? `SMOKE_CLIPBOARD_OK length=${t.length} script=1 params=1 traceback=1` : `SMOKE_FAIL clipboard content: ${t.slice(0, 80)}`)
+    }
+    if (ev.screenshot) {
+      try {
+        console.log(`SMOKE_SCREENSHOT ${await capturePng(ev.screenshot)}`)
+      } catch (e) {
+        console.log(`SMOKE_FAIL screenshot ${ev.screenshot}: ${(e as Error).message}`)
+      }
+    }
     if (!ev.final) return
     let code = ev.final.ok ? 0 : 1
     try {
-      const suffix = SMOKE_PASS === 'main' ? '' : `-${SMOKE_PASS}`
-      const png = join(app.getPath('temp'), `backtest-workshop-smoke${suffix}.png`)
-      await mkdir(app.getPath('temp'), { recursive: true })
-      // an unfocused window can hand back a stale compositor frame: force a repaint first
-      mainWindow!.show()
-      mainWindow!.moveTop()
-      mainWindow!.webContents.invalidate()
-      await new Promise((r) => setTimeout(r, 800))
-      const img = await mainWindow!.webContents.capturePage()
-      await writeFile(png, img.toPNG())
-      console.log(`SMOKE_SCREENSHOT ${png}`)
+      // the 'indicators' pass has named mid-pass shots; its final frame must not overwrite them
+      const name = SMOKE_PASS === 'main' ? '' : SMOKE_PASS === 'indicators' ? 'indicators-final' : SMOKE_PASS!
+      console.log(`SMOKE_SCREENSHOT ${await capturePng(name)}`)
     } catch (e) {
       console.log(`SMOKE_FAIL screenshot: ${(e as Error).message}`)
       code = 1

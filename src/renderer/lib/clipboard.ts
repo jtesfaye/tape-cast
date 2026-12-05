@@ -1,4 +1,10 @@
-/** Copy text to the clipboard (navigator.clipboard, with a textarea fallback). Resolves true on success. */
+import { workspace } from '../services'
+
+/**
+ * Copy text to the clipboard. `navigator.clipboard` is tried first; it rejects when the window is not focused
+ * (and `execCommand('copy')` needs focus too), so the host's clipboard (WorkspaceService) is the reliable
+ * fallback. Resolves true on success.
+ */
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -6,18 +12,11 @@ export async function copyText(text: string): Promise<boolean> {
       return true
     }
   } catch {
-    // fall through to the legacy path
+    // not focused / not permitted: use the host clipboard
   }
   try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    ta.remove()
-    return ok
+    await workspace.copyToClipboard(text)
+    return true
   } catch {
     return false
   }

@@ -32,6 +32,10 @@ export interface Timings {
   runnerMs: number | null
   /** trigger (file mtime for saves, else click/param time) -> output applied in the store */
   roundTripMs: number
+  /** when the triggering write happened (file mtime for saves, else the click/param time), ms since epoch */
+  writeAt: number
+  /** Date.now() when the output was applied in the store */
+  appliedAt: number
   reason: RunReason
 }
 
@@ -48,6 +52,8 @@ interface ScriptState {
   /** last successful output (kept while a later run fails, so the chart does not blank) */
   lastOutput: IndicatorOutputPayload | null
   timings: Timings | null
+  /** bumps whenever the active script file changes on disk (or another script is selected): the viewer re-reads */
+  scriptRevision: number
 
   init: () => Promise<void>
   dispose: () => void
@@ -135,11 +141,15 @@ export const useScriptStore = create<ScriptState>((set, get) => {
         pending = pending ? mergeTriggers(pending, { reason: 'params', at: Date.now() }) : { reason: 'params', at: Date.now() }
       }
     }
-    const roundTripMs = Math.max(0, Date.now() - (trig.mtimeMs ?? trig.at))
+    const appliedAt = Date.now()
+    const writeAt = trig.mtimeMs ?? trig.at
+    const roundTripMs = Math.max(0, appliedAt - writeAt)
     const timings: Timings = {
       detectLatencyMs: trig.detectLatencyMs ?? null,
       runnerMs: meta.total_ms ?? null,
       roundTripMs,
+      writeAt,
+      appliedAt,
       reason: trig.reason
     }
     if (meta.error) {
@@ -178,12 +188,17 @@ export const useScriptStore = create<ScriptState>((set, get) => {
   function startWatching(path: string): void {
     unwatch?.()
     unwatch = workspace.watchScript(path, (e: ScriptChangeEvent) => {
-      if (!get().autoReload) return
+      set((s) => ({ scriptRevision: s.scriptRevision + 1 })) // the viewer re-reads the file
+      if (!get().autoReload) {
+        // no run will report the schema: re-describe so the params panel follows PARAMS edits
+        void describe(path, true)
+        return
+      }
       requestRun({ reason: 'file', at: Date.now(), mtimeMs: e.mtimeMs, detectLatencyMs: e.detectLatencyMs })
     })
   }
 
-  async function describe(path: string): Promise<void> {
+  async function describe(path: string, clearError = false): Promise<void> {
     try {
       const d = await workspace.describeScript(path)
       if (get().activeScriptPath !== path) return
@@ -193,6 +208,7 @@ export const useScriptStore = create<ScriptState>((set, get) => {
       }
       set({ paramsSchema: d.params })
       pruneOverrides(d.params)
+      if (clearError && get().scriptStatus.kind === 'error') set({ scriptStatus: IDLE }) // the script is importable again
     } catch (e) {
       if (get().activeScriptPath === path) set({ scriptStatus: errorStatus(errMessage(e)) })
     }
@@ -208,6 +224,7 @@ export const useScriptStore = create<ScriptState>((set, get) => {
     allOverrides: {},
     lastOutput: null,
     timings: null,
+    scriptRevision: 0,
 
     init: async () => {
       if (get().initialized) return
@@ -252,7 +269,8 @@ export const useScriptStore = create<ScriptState>((set, get) => {
         paramsSchema: [],
         lastOutput: null,
         timings: null,
-        scriptStatus: IDLE
+        scriptStatus: IDLE,
+        scriptRevision: s.scriptRevision + 1
       }))
       workspace.setSettings({ activeScriptPath: path }).catch((e) => console.error('setSettings failed', e))
       startWatching(path)

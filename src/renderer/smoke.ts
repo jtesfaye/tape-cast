@@ -6,6 +6,8 @@ import { statusText } from './lib/scriptStatus'
 import { useOverlayStore } from './store/useOverlayStore'
 import { getChartHandle, getOverlayStats } from './chart/chartHandle'
 import type { LayerKind } from './chart/overlayModel'
+import { BarIndex } from './chart/barIndex'
+import { errorLineFor } from './lib/errorLine'
 
 const iso = (t: number): string => new Date(t * 1000).toISOString()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -206,6 +208,11 @@ function layoutProblem(): string | null {
   const hr = header.getBoundingClientRect()
   if (Math.round(hr.height) !== 48) return `top bar height ${hr.height} != 48`
   if (header.scrollWidth > header.clientWidth + 1) return `top bar overflows (${header.scrollWidth} > ${header.clientWidth})`
+  // the Auto-Reload label must read exactly "Auto-Reload" at every window width (no "Auto -Reload", no "Auto")
+  const auto = Array.from(header.querySelectorAll('label')).find((l) => /auto/i.test(l.textContent ?? ''))
+  if (!auto) return 'no Auto-Reload label'
+  if ((auto.textContent ?? '').trim() !== 'Auto-Reload') return `Auto-Reload label textContent is "${auto.textContent}"`
+  if ((auto as HTMLElement).innerText.trim() !== 'Auto-Reload') return `Auto-Reload label innerText is "${(auto as HTMLElement).innerText}"`
   for (const el of Array.from(header.querySelectorAll('button, label'))) {
     const r = el.getBoundingClientRect()
     const name = (el.textContent ?? '').trim() || el.getAttribute('aria-label') || el.tagName
@@ -264,6 +271,169 @@ async function passMain(): Promise<void> {
   await overlayChecks(scripts)
 }
 
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+const fmtRange = (r: { from: number; to: number } | null | undefined) => (r ? `${r.from.toFixed(2)},${r.to.toFixed(2)}` : 'null')
+
+/** Set a React-controlled input the way typing does (native setter + input event). */
+function typeInto(el: HTMLInputElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+const byTestId = <T extends Element = HTMLElement>(id: string): T | null => document.querySelector<T>(`[data-testid="${id}"]`)
+
+async function waitFor(label: string, pred: () => boolean, ms = 20_000): Promise<void> {
+  const t0 = Date.now()
+  while (!pred()) {
+    if (Date.now() - t0 > ms) throw new SmokeFail(`${label}: timed out`)
+    await sleep(25)
+  }
+}
+
+/** Show the last ~150 bars, widened to include the newest sweep marker so zones, rays AND markers are on screen. */
+async function zoomToRecent(): Promise<{ from: number; to: number }> {
+  const ts = getChartHandle()?.timeScale()
+  if (!ts) throw new SmokeFail('zoom: no chart handle')
+  const app = useAppStore.getState()
+  const n = app.bars.length
+  const index = new BarIndex(app.bars.map((b) => b.time), app.barsTimeframe)
+  const markers = useScriptStore.getState().lastOutput?.overlays.markers ?? []
+  const newest = markers.length ? Math.max(...markers.map((m) => index.containing(m.time))) : n - 1
+  const from = Math.max(n - 400, Math.min(n - 150, newest - 25))
+  const range = { from, to: n + 5 }
+  ts.setVisibleLogicalRange(range)
+  await sleep(500)
+  return range
+}
+
+/**
+ * Pass "indicators": the combined demo script (lines, zones, rays incl. endTime null, markers, rsi sub-pane) on the
+ * real chart, the drawer viewer + params panel, a real file save (watch -> re-run -> same viewport), and the
+ * syntax-error cycle (toast, status, error-line highlight, copy, recovery). Screenshots for eyeballing.
+ */
+async function passIndicators(): Promise<void> {
+  const st = useAppStore.getState
+  const sc = useScriptStore
+  await st().init({ autoLoad: false })
+  if (st().datasetPath !== DEFAULT_DATASET_PATH) throw new SmokeFail('unexpected dataset path')
+  void st().setTimeframe('5m')
+  await waitRendered('5m', 80_000)
+  const scripts = (await workspace.getRuntimeFlags()).smokeScripts
+  if (!scripts) throw new SmokeFail('no smoke scripts provided by main')
+  await sc.getState().init()
+  await sc.getState().selectScript(scripts.demo)
+  await waitIndicator('5m', 60_000)
+  await waitLegend('demo', (l) => kinds(l, 'line') >= 2 && kinds(l, 'zone') >= 1 && kinds(l, 'level') >= 1 && kinds(l, 'marker') >= 1)
+  await waitPainted('demo', (s) => s.zones > 0 && s.levels > 0)
+  const range0 = await zoomToRecent()
+  await waitPainted('demo after zoom', (s) => s.zones > 0 && s.levels > 0)
+
+  // drawer: live source viewer + generated parameter controls
+  await waitFor('viewer', () => (byTestId('script-viewer')?.textContent ?? '').includes('def compute'))
+  if (!(byTestId('script-path')?.textContent ?? '').endsWith('demo_all.py')) throw new SmokeFail('drawer: script path not shown')
+  const rows = document.querySelectorAll('[data-testid^="param-row-"]').length
+  if (rows !== 13) throw new SmokeFail(`drawer: expected 13 parameter rows, found ${rows}`)
+  for (const t of ['ema_length', 'fvg_fill_on', 'fvg_show_filled', 'sess_asia_start_hour', 'ema_color']) {
+    if (!byTestId(`param-${t}`)) throw new SmokeFail(`drawer: no control for ${t}`)
+  }
+
+  const out = sc.getState().lastOutput!
+  const chart = getChartHandle()!
+  await workspace.reportSmoke(
+    `SMOKE_IND_OK lines=${out.overlays.lines.length} zones=${out.overlays.zones.length} levels=${out.overlays.horizontal_levels.length} ` +
+      `markers=${out.overlays.markers.length} panes=${chart.panes().length} exec_ms=${out.meta.execution_ms} total_ms=${out.meta.total_ms} ` +
+      `zoom=${fmtRange(range0)} painted_zones=${getOverlayStats().zones} painted_levels=${getOverlayStats().levels}`
+  )
+  if (chart.panes().length < 2) throw new SmokeFail('the rsi sub-pane is missing')
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'indicators')
+
+  // parameters: type into the real input, expect a debounced re-run, persistence, then reset
+  const emaInput = byTestId<HTMLInputElement>('param-ema_length')!
+  const prevOut = sc.getState().lastOutput
+  typeInto(emaInput, '30')
+  await waitFor('param re-run', () => sc.getState().lastOutput !== prevOut && sc.getState().scriptStatus.kind === 'synced')
+  const o2 = sc.getState().lastOutput!
+  if (o2.meta.params?.ema_length !== 30 || o2.overlays.lines[0].name !== '30 EMA') throw new SmokeFail('param change did not reach the script')
+  await sleep(400)
+  const saved = (await workspace.getSettings()).scriptParams[scripts.demo]
+  if (saved?.ema_length !== 30) throw new SmokeFail(`param override not persisted: ${JSON.stringify(saved)}`)
+  const resetBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.startsWith('Reset to defaults'))
+  if (!resetBtn || resetBtn.disabled) throw new SmokeFail('reset button not available')
+  const prevOut2 = sc.getState().lastOutput
+  resetBtn.click()
+  await waitFor('reset re-run', () => sc.getState().lastOutput !== prevOut2 && sc.getState().scriptStatus.kind === 'synced')
+  if (sc.getState().lastOutput!.meta.params?.ema_length !== 20) throw new SmokeFail('reset did not restore the default')
+  await sleep(300)
+  if (((await workspace.getSettings()).scriptParams[scripts.demo] ?? {}).ema_length !== undefined) throw new SmokeFail('reset not persisted')
+  await workspace.reportSmoke(`SMOKE_PARAMS_OK rows=${rows} typed=30 applied=1 persisted=1 reset=1`)
+
+  // a real save: file watcher -> run -> overlays; the viewport must not move
+  await assertViewport('before-watch')
+  const ts = chart.timeScale()
+  await sleep(400)
+  const before = ts.getVisibleLogicalRange()
+  const prevT = sc.getState().timings
+  const outBefore = sc.getState().lastOutput
+  await workspace.reportSmoke('', undefined, scripts.demo) // main appends "# smoke save N" via temp file + rename
+  await waitFor('re-run after the save', () => {
+    const t = sc.getState().timings
+    return t !== prevT && t?.reason === 'file' && sc.getState().scriptStatus.kind === 'synced'
+  })
+  await nextFrame()
+  await nextFrame()
+  const renderedAt = Date.now()
+  const t = sc.getState().timings!
+  if (sc.getState().lastOutput === outBefore) throw new SmokeFail('watch: output was not replaced after the save')
+  await sleep(200)
+  const after = ts.getVisibleLogicalRange()
+  if (!before || !after || Math.abs(before.from - after.from) > 1e-6 || Math.abs(before.to - after.to) > 1e-6) {
+    throw new SmokeFail(`watch: viewport moved on reload ${fmtRange(before)} -> ${fmtRange(after)}`)
+  }
+  await waitFor('viewer shows the saved comment', () => (byTestId('script-viewer')?.textContent ?? '').includes('# smoke save'), 8000)
+  await workspace.reportSmoke(
+    `SMOKE_WATCH_OK detect_ms=${Math.round(t.detectLatencyMs ?? -1)} roundtrip_ms=${Math.round(renderedAt - t.writeAt)} ` +
+      `range_before=${fmtRange(before)} range_after=${fmtRange(after)} write_at=${Math.round(t.writeAt)} ` +
+      `detected_at=${Math.round(t.writeAt + (t.detectLatencyMs ?? 0))} viewer_live=1`
+  )
+
+  // syntax error: status, toast, highlighted line, overlays kept, copy button, then recovery
+  await sleep(400)
+  const zonesBefore = kinds(useOverlayStore.getState().legend, 'zone')
+  await workspace.reportSmoke('', undefined, undefined, scripts.demo) // main writes a syntax error
+  await waitFor('error status', () => sc.getState().scriptStatus.kind === 'error')
+  const status = sc.getState().scriptStatus
+  if (status.kind !== 'error' || status.errorType !== 'syntax' || statusText(status) !== 'Syntax Error') {
+    throw new SmokeFail(`error: unexpected status ${JSON.stringify(status)}`)
+  }
+  await waitFor('toast', () => !!byTestId('script-error-toast'))
+  await waitFor('viewer error line', () => !!byTestId('viewer-error-line'), 8000)
+  if (!(document.querySelector('header')?.textContent ?? '').includes('Syntax Error')) throw new SmokeFail('error: top bar does not say Syntax Error')
+  const expectLine = errorLineFor(status.traceback, scripts.demo)
+  const shown = Number(byTestId('viewer-error-line')!.getAttribute('data-line'))
+  if (expectLine === null || shown !== expectLine) throw new SmokeFail(`error: viewer highlights line ${shown}, traceback says ${expectLine}`)
+  if (kinds(useOverlayStore.getState().legend, 'zone') !== zonesBefore) throw new SmokeFail('error: last good overlays were dropped')
+  const copyBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Copy Traceback for Agent')
+  if (!copyBtn) throw new SmokeFail('error: no "Copy Traceback for Agent" button')
+  copyBtn.click()
+  await waitFor('copy result', () => /Copied|Copy failed/.test(byTestId('script-error-toast')?.textContent ?? ''), 5000)
+  if (!(byTestId('script-error-toast')?.textContent ?? '').includes('Copied')) throw new SmokeFail('error: copy to clipboard failed')
+  await workspace.reportSmoke('', undefined, undefined, undefined, undefined, true) // main verifies the clipboard content
+  await sleep(300)
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'error')
+  const message = (status.traceback.trim().split('\n').pop() ?? '').slice(0, 60)
+  await workspace.reportSmoke(
+    `SMOKE_ERR_OK status="${statusText(status)}" toast=1 error_line=${expectLine} viewer_highlight=1 copy=ok overlays_kept=${zonesBefore} message="${message}"`
+  )
+
+  await sleep(400)
+  await workspace.reportSmoke('', undefined, scripts.demo) // restore a valid script
+  await waitFor('recovery', () => sc.getState().scriptStatus.kind === 'synced')
+  await sleep(300)
+  if (byTestId('script-error-toast')) throw new SmokeFail('recovery: toast still shown')
+  if (byTestId('viewer-error-line')) throw new SmokeFail('recovery: error line still highlighted')
+  await workspace.reportSmoke(`SMOKE_ERR_RECOVERED status="${statusText(sc.getState().scriptStatus)}" toast=0 highlight=0`)
+}
+
 /** Pass 2: change theme + timeframe via the store, confirm main stored them, quit. */
 async function passPersistSet(): Promise<void> {
   const st = useAppStore.getState
@@ -294,6 +464,7 @@ async function passPersistCheck(): Promise<void> {
 export async function runSmoke(pass: SmokePass): Promise<void> {
   try {
     if (pass === 'main') await passMain()
+    else if (pass === 'indicators') await passIndicators()
     else if (pass === 'persist-set') await passPersistSet()
     else await passPersistCheck()
     await workspace.reportSmoke('SMOKE_DONE', { ok: true })

@@ -10,6 +10,7 @@ import type {
   ParamMap,
   PickKind,
   RuntimeFlags,
+  ScriptEntry,
   ScriptChangeEvent,
   ScriptDescription,
   Timeframe,
@@ -59,6 +60,10 @@ export interface WorkspaceService {
   /** Native .py file dialog; null if cancelled. */
   pickScript(): Promise<string | null>
   readScriptText(scriptPath: string): Promise<string>
+  /** indicators/*.py of the repo (the picker's quick list) */
+  listScripts(): Promise<ScriptEntry[]>
+  /** System clipboard via the host (works even when the window is not focused, unlike navigator.clipboard). */
+  copyToClipboard(text: string): Promise<void>
   runBacktest(configPath: string): Promise<BacktestResultPayload>
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
@@ -68,5 +73,12 @@ export interface WorkspaceService {
   onLoadProgress(cb: (p: LoadProgress) => void): Unsubscribe
   getRuntimeFlags(): Promise<RuntimeFlags>
   /** Smoke-test hook (WORKSHOP_SMOKE=1); no-op otherwise. `touchScript`: ask main to re-save that smoke script. */
-  reportSmoke(line: string, final?: { ok: boolean }, touchScript?: string, breakScript?: string): Promise<void>
+  reportSmoke(
+    line: string,
+    final?: { ok: boolean },
+    touchScript?: string,
+    breakScript?: string,
+    screenshot?: string,
+    checkClipboard?: boolean
+  ): Promise<void>
 }

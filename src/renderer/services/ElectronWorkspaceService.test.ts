@@ -35,6 +35,8 @@ function makeBridge(over: Partial<WorkshopBridge> = {}): WorkshopBridge {
     describeScript: vi.fn(),
     pickScript: vi.fn(),
     readScriptText: vi.fn(),
+    listScripts: vi.fn(),
+    writeClipboard: vi.fn(),
     ...over
   } as WorkshopBridge
 }
@@ -162,6 +164,16 @@ describe('ElectronWorkspaceService', () => {
       await expect(svc.runIndicator('/x.py', '/d', {}, win)).rejects.toMatchObject({ code: 'SCRIPT_NOT_FOUND' })
       const ok = await svc.runIndicator('/x.py', '/d', {}, win)
       expect(ok.meta.error).toBe('Traceback...')
+    })
+
+    it('listScripts and copyToClipboard go through the bridge', async () => {
+      const entries = [{ path: '/repo/indicators/ema.py', name: 'ema.py' }]
+      const writeClipboard = vi.fn().mockResolvedValue(undefined)
+      setBridge(makeBridge({ listScripts: vi.fn().mockResolvedValue(entries), writeClipboard }))
+      const svc = new ElectronWorkspaceService()
+      expect(await svc.listScripts()).toEqual(entries)
+      await svc.copyToClipboard('Traceback: ...')
+      expect(writeClipboard).toHaveBeenCalledWith('Traceback: ...')
     })
 
     it('describeScript / pickScript / readScriptText', async () => {

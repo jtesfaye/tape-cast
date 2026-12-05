@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   DEFAULT_DATASET_LABEL,
   DEFAULT_DATASET_PATH,
   TIMEFRAMES,
-  type RangePreset
+  type RangePreset,
+  type ScriptEntry
 } from '@shared/types'
+import { workspace } from '../services'
 import { useAppStore } from '../store/useAppStore'
 import { useScriptStore } from '../store/useScriptStore'
 import { datasetLabel } from '../lib/format'
@@ -79,27 +81,92 @@ function DatasetMenu() {
   )
 }
 
-/** Active script (click to pick another) + status dot and text. */
+/**
+ * Active script + status dot/text. Click opens the picker: every indicators/*.py of the repo, the active script
+ * (if it lives elsewhere) and "Open file…" for any .py. Choosing one persists it, re-describes and re-runs.
+ */
 function ScriptPill() {
+  const [open, setOpen] = useState(false)
+  const [entries, setEntries] = useState<ScriptEntry[]>([])
   const path = useScriptStore((s) => s.activeScriptPath)
   const status = useScriptStore((s) => s.scriptStatus)
+  const selectScript = useScriptStore((s) => s.selectScript)
   const pickScript = useScriptStore((s) => s.pickScript)
   const name = path ? (path.split(/[\\/]/).pop() ?? path) : 'No script'
   const text = statusText(status)
   const tip =
     status.kind === 'error'
-      ? `${text} - see details in the drawer / console\n${status.traceback.split('\n').slice(-3).join('\n')}`
+      ? `${text} - see the toast / drawer\n${status.traceback.split('\n').slice(-3).join('\n')}`
       : `${path ?? 'No script'} · ${text}. Click to choose a script`
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    workspace
+      .listScripts()
+      .then((l) => !cancelled && setEntries(l))
+      .catch(() => !cancelled && setEntries([]))
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const listed = entries.some((e) => e.path === path)
+  const item = 'block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-hover'
   return (
-    <button
-      onClick={() => void pickScript()}
-      title={tip}
-      className="flex min-w-0 max-w-[230px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-xs hover:bg-hover"
-    >
-      <span className={`max-w-[110px] truncate xl:max-w-[150px] ${path ? 'text-fg' : 'text-muted'}`}>{name}</span>
-      <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(status)}`} />
-      <span className={`hidden xl:inline ${status.kind === 'error' ? 'text-red-400' : 'text-muted'}`}>{text}</span>
-    </button>
+    <div className="relative min-w-0 shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        title={tip}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="script-pill"
+        className="flex min-w-0 max-w-[230px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border px-1.5 py-1 text-xs hover:bg-hover"
+      >
+        <span className={`max-w-[110px] truncate xl:max-w-[150px] ${path ? 'text-fg' : 'text-muted'}`}>{name}</span>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(status)}`} />
+        <span className={`hidden xl:inline ${status.kind === 'error' ? 'text-red-400' : 'text-muted'}`}>{text}</span>
+        <span className="text-muted">▾</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[80vw] rounded border border-border bg-panel py-1 shadow-lg" role="menu">
+            {path && !listed && (
+              <button className={`${item} text-accent`} title={path} onClick={() => setOpen(false)}>
+                ✓ {name}
+              </button>
+            )}
+            {entries.map((e) => (
+              <button
+                key={e.path}
+                role="menuitem"
+                className={`${item} ${e.path === path ? 'text-accent' : ''}`}
+                title={e.path}
+                onClick={() => {
+                  setOpen(false)
+                  if (e.path !== path) void selectScript(e.path)
+                }}
+              >
+                {e.path === path ? '✓ ' : ''}
+                {e.name}
+              </button>
+            ))}
+            {entries.length === 0 && <div className="px-3 py-1.5 text-xs text-muted">No scripts in indicators/</div>}
+            <div className="my-1 border-t border-border" />
+            <button
+              className={item}
+              onClick={() => {
+                setOpen(false)
+                void pickScript()
+              }}
+            >
+              Open file… (any .py)
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -163,10 +230,8 @@ export function TopBar() {
         title="Auto-Reload on Save: re-run the indicator whenever the script file changes"
       >
         <input type="checkbox" checked={autoReload} onChange={(e) => setAutoReload(e.target.checked)} />
-        {/* one text node: a flex gap between "Auto" and "-Reload" would render "Auto -Reload" */}
-        <span>
-          Auto<span className="hidden xl:inline">-Reload</span>
-        </span>
+        {/* ONE text node at every width: a flex gap between "Auto" and "-Reload" would render "Auto -Reload" */}
+        <span>Auto-Reload</span>
       </label>
       <button
         disabled={!hasScript}
