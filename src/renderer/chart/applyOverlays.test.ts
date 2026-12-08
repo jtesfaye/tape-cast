@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { TRADE_LAYER_KEY, type TradeItem, type TradeRenderOptions } from './tradeModel'
 import type { Group, LevelItem, LineLayer, OverlayModel, ZoneItem, MarkerItem } from './overlayModel'
 import {
-  ERROR_DIM, OverlayLayers, preserveViewport, SUB_STRETCH, MAIN_STRETCH,
+  ERROR_DIM, OverlayLayers, preserveViewport, resizeChartPreservingRange, SUB_STRETCH, MAIN_STRETCH,
   type ChartLike, type MarkerSpec, type RangeLike, type SeriesLike, type StyleLookup
 } from './applyOverlays'
 
@@ -160,6 +160,36 @@ describe('viewport preservation (spec section 5: never fitContent on reload)', (
     expect(bound.setVisibleLogicalRange).toHaveBeenCalledTimes(2)
     expect(ts.range).toEqual({ from: 10, to: 20 })
     expect(bound.fitContent).not.toHaveBeenCalled()
+  })
+
+  it('a container resize restores the logical range and never calls fitContent', () => {
+    const pending: (() => void)[] = []
+    let range: RangeLike | null = { from: 40, to: 90 }
+    const fitContent = vi.fn()
+    const resize = vi.fn((w: number) => {
+      // lightweight-charts keeps bar spacing on resize, which moves the logical range; we put it back
+      if (range) range = { from: range.from - w / 100, to: range.to }
+    })
+    const chart = {
+      resize,
+      timeScale: () => ({
+        getVisibleLogicalRange: () => range,
+        setVisibleLogicalRange: (r: RangeLike) => {
+          range = { ...r }
+        },
+        fitContent
+      })
+    }
+    resizeChartPreservingRange(chart, 800, 600, (cb) => pending.push(cb))
+    expect(resize).toHaveBeenCalledWith(800, 600)
+    expect(range).toEqual({ from: 40, to: 90 })
+    range = { from: 1, to: 2 }
+    pending[0]!()
+    expect(range).toEqual({ from: 40, to: 90 })
+    expect(fitContent).not.toHaveBeenCalled()
+    resize.mockClear()
+    resizeChartPreservingRange(chart, 0, 0, (cb) => pending.push(cb))
+    expect(resize).not.toHaveBeenCalled()
   })
 
   it('a deferred restore is void once the viewport was deliberately changed (timeframe switch race)', () => {

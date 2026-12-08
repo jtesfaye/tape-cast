@@ -49,6 +49,13 @@ export class ElectronWorkspaceService implements WorkspaceService {
   pickScript: WorkspaceService['pickScript'] = async (kind) => this.bridge.pickScript(kind)
   listScripts: WorkspaceService['listScripts'] = async (kind) => this.bridge.listScripts(kind)
   copyToClipboard: WorkspaceService['copyToClipboard'] = async (text) => this.bridge.writeClipboard(text)
+  readClipboard: WorkspaceService['readClipboard'] = async () => this.bridge.readClipboard()
+  openTerminal: WorkspaceService['openTerminal'] = async (cols, rows) => unwrap(await this.bridge.terminalOpen(cols, rows))
+  writeTerminal: WorkspaceService['writeTerminal'] = async (id, data) => this.bridge.terminalWrite(id, data)
+  resizeTerminal: WorkspaceService['resizeTerminal'] = async (id, cols, rows) => this.bridge.terminalResize(id, cols, rows)
+  closeTerminal: WorkspaceService['closeTerminal'] = async (id) => this.bridge.terminalClose(id)
+  onTerminalData: WorkspaceService['onTerminalData'] = (cb) => this.bridge.onTerminalData(cb)
+  onTerminalExit: WorkspaceService['onTerminalExit'] = (cb) => this.bridge.onTerminalExit(cb)
   readScriptText: WorkspaceService['readScriptText'] = async (scriptPath) =>
     unwrap(await this.bridge.readScriptText(scriptPath))
 

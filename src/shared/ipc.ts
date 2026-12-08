@@ -41,10 +41,39 @@ export const IPC = {
   listScripts: 'workspace:listScripts',
   writeClipboard: 'workspace:writeClipboard',
   runBacktest: 'workspace:runBacktest',
+  readClipboard: 'workspace:readClipboard',
+  terminalOpen: 'workspace:terminalOpen',
+  terminalWrite: 'workspace:terminalWrite',
+  terminalResize: 'workspace:terminalResize',
+  terminalClose: 'workspace:terminalClose',
   /** main -> renderer events */
   loadProgress: 'workspace:loadProgress',
-  scriptChanged: 'workspace:scriptChanged'
+  scriptChanged: 'workspace:scriptChanged',
+  terminalData: 'workspace:terminalData',
+  terminalExit: 'workspace:terminalExit'
 } as const
+
+/** One live pty. The renderer cannot choose the executable; main always starts the login shell. */
+export interface TerminalSessionInfo {
+  id: string
+  /** workspace root the shell was started in */
+  cwd: string
+  shell: string
+  cols: number
+  rows: number
+  pid: number
+}
+
+export interface TerminalDataEvent {
+  id: string
+  data: string
+}
+
+export interface TerminalExitEvent {
+  id: string
+  exitCode: number
+  signal: number | null
+}
 
 export interface RawMarketData {
   meta: LoadMeta
@@ -90,5 +119,12 @@ export interface WorkshopBridge {
   readScriptText(scriptPath: string): Promise<Result<string>>
   listScripts(kind?: ScriptKind): Promise<ScriptEntry[]>
   writeClipboard(text: string): Promise<void>
+  readClipboard(): Promise<string>
   runBacktest(req: RunBacktestRequest): Promise<Result<BacktestResultPayload>>
+  terminalOpen(cols: number, rows: number): Promise<Result<TerminalSessionInfo>>
+  terminalWrite(id: string, data: string): Promise<boolean>
+  terminalResize(id: string, cols: number, rows: number): Promise<boolean>
+  terminalClose(id: string): Promise<boolean>
+  onTerminalData(cb: (ev: TerminalDataEvent) => void): () => void
+  onTerminalExit(cb: (ev: TerminalExitEvent) => void): () => void
 }

@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { clampDrawerWidth, clampTerminalHeight } from '../shared/layout'
 import { DEFAULT_SETTINGS, TIMEFRAMES, type AppSettings } from '../shared/types'
 
 const PRESETS = ['auto', '30d', '90d', '1y', 'all']
@@ -53,6 +54,9 @@ export function sanitize(
   if (raw.rangePreset && PRESETS.includes(raw.rangePreset)) s.rangePreset = raw.rangePreset
   if (typeof raw.autoReload === 'boolean') s.autoReload = raw.autoReload
   if (typeof raw.drawerOpen === 'boolean') s.drawerOpen = raw.drawerOpen
+  if (typeof raw.drawerWidth === 'number') s.drawerWidth = clampDrawerWidth(raw.drawerWidth)
+  if (typeof raw.terminalOpen === 'boolean') s.terminalOpen = raw.terminalOpen
+  if (typeof raw.terminalHeight === 'number') s.terminalHeight = clampTerminalHeight(raw.terminalHeight)
   if (raw.pythonPath === null || typeof raw.pythonPath === 'string') s.pythonPath = raw.pythonPath
   return s
 }

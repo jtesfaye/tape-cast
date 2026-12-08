@@ -1,8 +1,18 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
-import { IPC, type ScriptChangeMessage, type ScriptKind, type SmokeEvent, type WatchSlot } from '../shared/ipc'
+import {
+  IPC,
+  type ScriptChangeMessage,
+  type ScriptKind,
+  type SmokeEvent,
+  type TerminalDataEvent,
+  type TerminalExitEvent,
+  type TerminalSessionInfo,
+  type WatchSlot
+} from '../shared/ipc'
 import type {
   AppSettings,
   LoadOptions,
@@ -15,9 +25,12 @@ import type {
   Timeframe
 } from '../shared/types'
 import { IndicatorWorkerClient } from './indicatorWorker'
+import { tryLoadNodePtySpawn } from './nodePty'
 import { PythonBridge } from './pythonBridge'
 import { ScriptWatcher } from './scriptWatcher'
 import { SettingsStore } from './settings'
+import { TerminalSessions } from './terminalSessions'
+import { loginShell, terminalEnv, workspaceCwd } from './terminalEnv'
 
 const MAX_SCRIPT_BYTES = 2_000_000
 
@@ -48,6 +61,41 @@ const python = new PythonBridge({
   getPythonPath: () => settings.get().pythonPath,
   onProgress: (p) => mainWindow?.webContents.send(IPC.loadProgress, p)
 })
+
+const ptyLoad = tryLoadNodePtySpawn(join(repoRoot, 'package.json'))
+if (!ptyLoad.ok) console.error(ptyLoad.error)
+
+function sendToRenderer(channel: string, payload: TerminalDataEvent | TerminalExitEvent): void {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return
+  try {
+    win.webContents.send(channel, payload)
+  } catch {
+    // window is closing
+  }
+}
+
+/** Login shell at the repo root. The renderer only writes keystrokes; it never picks the executable. */
+const terminals = new TerminalSessions(
+  ptyLoad.ok
+    ? ptyLoad.spawn
+    : () => {
+        throw new Error(ptyLoad.ok ? '' : ptyLoad.error)
+      },
+  () => {
+    const shell = loginShell(process.env, process.platform)
+    return {
+      file: shell.file,
+      args: shell.args,
+      cwd: workspaceCwd(repoRoot),
+      env: terminalEnv(process.env, homedir(), process.platform)
+    }
+  },
+  {
+    onData: (id, data) => sendToRenderer(IPC.terminalData, { id, data }),
+    onExit: (ev) => sendToRenderer(IPC.terminalExit, ev)
+  }
+)
 
 /** Persistent Python worker: started lazily (warmed after the window loads), restarted on crash/timeout. */
 const indicatorWorker = new IndicatorWorkerClient({
@@ -126,6 +174,20 @@ function registerIpc(): void {
   ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => indicatorWorker.run(req))
   ipcMain.handle(IPC.describeScript, (_e, path: string) => indicatorWorker.describe(path))
   ipcMain.handle(IPC.runBacktest, (_e, req: RunBacktestRequest) => indicatorWorker.backtest(req))
+  ipcMain.handle(IPC.readClipboard, () => {
+    const text = clipboard.readText()
+    return text.length > 1_000_000 ? text.slice(0, 1_000_000) : text
+  })
+  ipcMain.handle(IPC.terminalOpen, (_e, cols: number, rows: number): Result<TerminalSessionInfo> => {
+    try {
+      return { ok: true, data: terminals.open(cols, rows) }
+    } catch (e) {
+      return { ok: false, error: { code: 'SPAWN_FAILED', message: (e as Error).message } }
+    }
+  })
+  ipcMain.handle(IPC.terminalWrite, (_e, id: string, data: string) => terminals.write(id, data))
+  ipcMain.handle(IPC.terminalResize, (_e, id: string, cols: number, rows: number) => terminals.resize(id, cols, rows))
+  ipcMain.handle(IPC.terminalClose, (_e, id: string) => terminals.close(id))
   ipcMain.handle(IPC.watchScript, async (_e, path: string, slot?: WatchSlot): Promise<Result<{ watchId: string }>> => {
     try {
       return { ok: true, data: { watchId: await (slot === 'strategy' ? strategyWatcher : watcher).watch(path) } }
@@ -216,6 +278,7 @@ function registerIpc(): void {
     }
     python.dispose()
     indicatorWorker.dispose()
+    terminals.closeAll()
     await watcher.stop()
     await strategyWatcher.stop()
     app.exit(code)
@@ -291,6 +354,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   python.dispose()
   indicatorWorker.dispose()
+  terminals.closeAll()
   void watcher.stop()
   void strategyWatcher.stop()
 })

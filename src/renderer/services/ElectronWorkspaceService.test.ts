@@ -276,6 +276,36 @@ describe('ElectronWorkspaceService', () => {
     })
   })
 
+  it('terminal sessions and clipboard reads go through the bridge', async () => {
+    const session = { id: 't1', cwd: '/repo', shell: '/bin/zsh', cols: 80, rows: 24, pid: 7 }
+    const off = vi.fn()
+    const terminalOpen = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, data: session })
+      .mockResolvedValueOnce({ ok: false, error: { code: 'SPAWN_FAILED', message: 'no pty' } })
+    const bridge = makeBridge({
+      readClipboard: vi.fn().mockResolvedValue('pasted'),
+      terminalOpen,
+      terminalWrite: vi.fn().mockResolvedValue(true),
+      terminalResize: vi.fn().mockResolvedValue(true),
+      terminalClose: vi.fn().mockResolvedValue(false),
+      onTerminalData: vi.fn().mockReturnValue(off),
+      onTerminalExit: vi.fn().mockReturnValue(off)
+    })
+    setBridge(bridge)
+    const svc = new ElectronWorkspaceService()
+    expect(await svc.readClipboard()).toBe('pasted')
+    expect(await svc.openTerminal(80, 24)).toEqual(session)
+    expect(terminalOpen).toHaveBeenCalledWith(80, 24)
+    expect(await svc.writeTerminal('t1', 'ls\n')).toBe(true)
+    expect(bridge.terminalWrite).toHaveBeenCalledWith('t1', 'ls\n')
+    expect(await svc.resizeTerminal('t1', 100, 40)).toBe(true)
+    expect(await svc.closeTerminal('t1')).toBe(false)
+    expect(svc.onTerminalData(() => undefined)).toBe(off)
+    expect(svc.onTerminalExit(() => undefined)).toBe(off)
+    await expect(svc.openTerminal(80, 24)).rejects.toMatchObject({ code: 'SPAWN_FAILED', message: 'no pty' })
+  })
+
   it('throws a clear error when the bridge is missing', async () => {
     const svc = new ElectronWorkspaceService()
     await expect(svc.getSettings()).rejects.toThrow(/bridge unavailable/i)

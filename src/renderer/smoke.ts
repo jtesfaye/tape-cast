@@ -1,4 +1,4 @@
-import { DEFAULT_DATASET_PATH, type SmokePass, type Timeframe } from '@shared/types'
+import { DEFAULT_DATASET_PATH, type OHLCV, type SmokePass, type Timeframe } from '@shared/types'
 import { workspace } from './services'
 import { useAppStore } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
@@ -11,6 +11,7 @@ import { BarIndex } from './chart/barIndex'
 import { errorLineFor } from './lib/errorLine'
 import { ROW_H } from './lib/tradeLog'
 import { backtestStatusText } from './lib/backtestStatus'
+import { terminalText } from './lib/terminalHandle'
 
 const iso = (t: number): string => new Date(t * 1000).toISOString()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -685,13 +686,116 @@ async function passBacktest(): Promise<void> {
   )
 }
 
+/** A few synthetic candles so the terminal pass can prove the viewport without the owner's market data. */
+function syntheticBars(n = 240): OHLCV[] {
+  const start = 1_700_000_000
+  const out: OHLCV[] = []
+  let price = 18000
+  for (let i = 0; i < n; i++) {
+    const open = price
+    const close = price + ((i % 7) - 3) * 2
+    const high = Math.max(open, close) + 4
+    const low = Math.min(open, close) - 4
+    out.push({ time: start + i * 300, open, high, low, close, volume: 100 + i })
+    price = close
+  }
+  return out
+}
+
+async function stableRange(): Promise<{ from: number; to: number }> {
+  let prev: { from: number; to: number } | null = null
+  const t0 = Date.now()
+  for (;;) {
+    const r = getChartHandle()?.timeScale().getVisibleLogicalRange()
+    if (r && prev && Math.abs(r.from - prev.from) < 1e-4 && Math.abs(r.to - prev.to) < 1e-4) return { from: r.from, to: r.to }
+    prev = r ? { from: r.from, to: r.to } : null
+    if (Date.now() - t0 > 5000) throw new SmokeFail(`viewport did not settle (${fmtRange(r)})`)
+    await sleep(50)
+  }
+}
+
+/**
+ * No market data: open the terminal, run a command, see the output, drag the drawer, and confirm the
+ * chart's visible logical range did not move. Then close the panel (the pty must reject further input).
+ */
+async function passTerminal(): Promise<void> {
+  const st = useAppStore.getState
+  await st().init({ autoLoad: false })
+  if (!st().drawerOpen) st().toggleDrawer()
+  await nextFrame()
+  useAppStore.setState({
+    bars: syntheticBars(),
+    barsTimeframe: '5m',
+    dataSeq: st().dataSeq + 1
+  })
+  await waitFor('synthetic bars', () => (st().rendered?.count ?? 0) >= 100, 8000)
+  const range0 = await stableRange()
+
+  const toggle = byTestId<HTMLButtonElement>('toggle-terminal')
+  if (!toggle) throw new SmokeFail('no terminal button')
+  toggle.click()
+  const t0 = Date.now()
+  let session = ''
+  while (!session) {
+    session = byTestId('terminal-panel')?.getAttribute('data-session') ?? ''
+    if (!session && Date.now() - t0 > 15_000) {
+      const why = (byTestId('terminal-panel')?.textContent ?? 'panel missing').replace(/\s+/g, ' ').slice(0, 300)
+      throw new SmokeFail(`terminal did not start: ${why}`)
+    }
+    if (!session) await sleep(50)
+  }
+  const promptWait = Date.now()
+  while (!terminalText().trim() && Date.now() - promptWait < 4000) await sleep(50)
+  const wrote = await workspace.writeTerminal(session, "printf '%s\\n' \"SMOKE_TERMINAL_$(printf PING)\"\n")
+  if (!wrote) throw new SmokeFail('terminal rejected input')
+  const tPing = Date.now()
+  while (!terminalText().includes('SMOKE_TERMINAL_PING')) {
+    if (Date.now() - tPing > 15_000) {
+      throw new SmokeFail(`terminal output missing ping: ${terminalText().replace(/\s+/g, ' ').slice(-240)}`)
+    }
+    await sleep(50)
+  }
+  const range1 = await stableRange()
+  if (!sameRange(range0, range1)) throw new SmokeFail(`opening the terminal moved the viewport ${fmtRange(range0)} -> ${fmtRange(range1)}`)
+
+  const handle = byTestId('drawer-resize-handle')
+  const drawer = byTestId('drawer')
+  if (!handle || !drawer) throw new SmokeFail('drawer resize handle missing')
+  const beforeW = drawer.getBoundingClientRect().width
+  const hr = handle.getBoundingClientRect()
+  const startX = hr.left + hr.width / 2
+  const pointer = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse' as const, button: 0, buttons: 1, clientY: hr.top + 8 }
+  handle.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, clientX: startX }))
+  window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientX: startX - 140 }))
+  window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: startX - 140 }))
+  await nextFrame()
+  const wide = drawer.getBoundingClientRect().width
+  if (wide < beforeW + 80) throw new SmokeFail(`drawer did not grow (${Math.round(beforeW)} -> ${Math.round(wide)})`)
+  const range2 = await stableRange()
+  if (!sameRange(range0, range2)) throw new SmokeFail(`resizing the drawer moved the viewport ${fmtRange(range0)} -> ${fmtRange(range2)}`)
+  await workspace.reportSmoke('', undefined, undefined, undefined, 'terminal-open')
+
+  handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  await waitFor('drawer reset', () => Math.abs(drawer.getBoundingClientRect().width - 384) < 3, 2000)
+  const range3 = await stableRange()
+  if (!sameRange(range0, range3)) throw new SmokeFail(`resetting the drawer moved the viewport ${fmtRange(range0)} -> ${fmtRange(range3)}`)
+
+  byTestId<HTMLButtonElement>('terminal-close')?.click()
+  await waitFor('terminal closed', () => !byTestId('terminal-panel'), 3000)
+  await sleep(150)
+  if (await workspace.writeTerminal(session, 'echo STILL\n')) throw new SmokeFail('pty still accepted input after the panel closed')
+  await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=${Math.round(wide)} closed=1`)
+}
+
 export async function runSmoke(pass: SmokePass): Promise<void> {
   try {
     if (pass === 'main') await passMain()
     else if (pass === 'indicators') await passIndicators()
     else if (pass === 'backtest') await passBacktest()
     else if (pass === 'persist-set') await passPersistSet()
-    else await passPersistCheck()
+    else if (pass === 'persist-check') await passPersistCheck()
+    else if (pass === 'terminal') await passTerminal()
+    else throw new SmokeFail(`unknown smoke pass ${String(pass)}`)
     await workspace.reportSmoke('SMOKE_DONE', { ok: true })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

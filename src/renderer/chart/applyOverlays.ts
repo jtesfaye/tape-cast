@@ -37,6 +37,11 @@ export interface ChartLike {
   panes(): PaneLike[]
   addPane(): PaneLike
 }
+
+export interface ResizableChart {
+  resize(width: number, height: number): void
+  timeScale(): TimeScaleLike
+}
 export interface MarkersPluginLike {
   setMarkers(markers: MarkerSpec[]): void
   detach(): void
@@ -86,6 +91,22 @@ export function preserveViewport(
       timeScale.setVisibleLogicalRange(keep)
     }
   })
+}
+
+/**
+ * Resize the chart canvas when the drawer or terminal changes the container.
+ * The visible logical range is restored (same candles, same zoom) and `fitContent()` is never called.
+ * A size under 2px is ignored so a momentary 0×0 layout cannot wipe the range.
+ */
+export function resizeChartPreservingRange(
+  chart: ResizableChart,
+  width: number,
+  height: number,
+  schedule: (cb: () => void) => void = (cb) => requestAnimationFrame(() => cb()),
+  stillCurrent: () => boolean = () => true
+): void {
+  if (!(width >= 2) || !(height >= 2)) return
+  preserveViewport(chart.timeScale(), () => chart.resize(Math.round(width), Math.round(height)), schedule, stillCurrent)
 }
 
 // ------------------------------------------------------------------ reconciler

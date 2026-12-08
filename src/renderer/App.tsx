@@ -12,17 +12,49 @@ import { ChartOverlays } from './components/ChartOverlays'
 import { Legend } from './components/Legend'
 import { ScriptPanel } from './components/ScriptPanel'
 import { BacktestPanel } from './components/BacktestPanel'
+import { SplitHandle } from './components/SplitHandle'
+import { TerminalPanel } from './components/TerminalPanel'
+import { useContainerSize } from './lib/containerSize'
+import { DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH, clampDrawerWidth, resizeByPointer } from '@shared/layout'
 
 const TABS: { id: DrawerTab; label: string }[] = [
   { id: 'script', label: 'Script & Parameters' },
   { id: 'results', label: 'Backtest Results' }
 ]
 
+function DrawerResizeHandle() {
+  const stored = useAppStore((s) => s.drawerWidth)
+  const rowWidth = useContainerSize('workspace-row', 'width')
+  const width = clampDrawerWidth(stored, rowWidth || undefined)
+  const setDrawerWidth = useAppStore((s) => s.setDrawerWidth)
+  const resetDrawerWidth = useAppStore((s) => s.resetDrawerWidth)
+  return (
+    <SplitHandle
+      orientation="vertical"
+      label="Resize side panel"
+      testId="drawer-resize-handle"
+      title="Drag to resize the side panel. Double-click to reset."
+      value={width}
+      min={DRAWER_MIN_WIDTH}
+      max={DRAWER_MAX_WIDTH}
+      onDrag={(start, origin, client) => {
+        const room = document.querySelector('[data-testid="workspace-row"]')?.clientWidth
+        setDrawerWidth(resizeByPointer(start, origin, client, (n) => clampDrawerWidth(n, room || undefined)))
+      }}
+      onCommit={() => setDrawerWidth(useAppStore.getState().drawerWidth, true)}
+      onReset={resetDrawerWidth}
+    />
+  )
+}
+
 function Drawer() {
   const drawerTab = useAppStore((s) => s.drawerTab)
   const setDrawerTab = useAppStore((s) => s.setDrawerTab)
+  const stored = useAppStore((s) => s.drawerWidth)
+  const rowWidth = useContainerSize('workspace-row', 'width')
+  const width = clampDrawerWidth(stored, rowWidth || undefined)
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l border-border bg-panel" data-testid="drawer">
+    <aside style={{ width }} className="flex shrink-0 flex-col bg-panel" data-testid="drawer">
       <div className="flex border-b border-border">
         {TABS.map((t) => (
           <button
@@ -44,6 +76,7 @@ function Drawer() {
 export function App() {
   const theme = useAppStore((s) => s.theme)
   const drawerOpen = useAppStore((s) => s.drawerOpen)
+  const terminalOpen = useAppStore((s) => s.terminalOpen)
 
   useEffect(() => {
     document.documentElement.classList.toggle('light', theme === 'light')
@@ -69,12 +102,14 @@ export function App() {
     }
   }, [])
 
-  // Cmd/Ctrl+R = Run Indicator, Cmd/Ctrl+Enter = Run Backtest (the app menu has no Reload accelerator; preventDefault is belt and braces)
+  // Cmd/Ctrl+R = Run Indicator, Cmd/Ctrl+Enter = Run Backtest, Ctrl+` = terminal.
+  // The app menu has no Reload accelerator; preventDefault is belt and braces.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       handleGlobalShortcut(e, {
         runIndicator: () => useScriptStore.getState().runNow('button'),
-        runBacktest: () => void useBacktestStore.getState().run()
+        runBacktest: () => void useBacktestStore.getState().run(),
+        toggleTerminal: () => useAppStore.getState().toggleTerminal()
       })
     }
     // Up/Down in Tab B (Results) step through the trade log; the chart follows the selection
@@ -87,10 +122,11 @@ export function App() {
       e.preventDefault()
       bt.moveSelection(d)
     }
-    window.addEventListener('keydown', onKey)
+    // capture so Ctrl+` toggles the terminal even when xterm has focus
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('keydown', onNav)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('keydown', onNav)
     }
   }, [])
@@ -98,17 +134,25 @@ export function App() {
   return (
     <div className="flex h-full flex-col bg-bg text-fg">
       <TopBar />
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <main className="relative min-h-0 flex-1">
-            <ChartView />
-            <Legend />
-            <ChartOverlays />
-          </main>
-          <StatusBar />
+      <div data-testid="workspace" className="flex min-h-0 flex-1 flex-col">
+        <div data-testid="workspace-row" className="flex min-h-0 flex-1">
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            <main className="relative min-h-0 flex-1">
+              <ChartView />
+              <Legend />
+              <ChartOverlays />
+            </main>
+          </div>
+          {drawerOpen && (
+            <>
+              <DrawerResizeHandle />
+              <Drawer />
+            </>
+          )}
         </div>
-        {drawerOpen && <Drawer />}
+        {terminalOpen && <TerminalPanel />}
       </div>
+      <StatusBar />
     </div>
   )
 }

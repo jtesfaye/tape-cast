@@ -1,5 +1,7 @@
 // Types shared by main, preload and renderer. Matches docs/SPEC.md section 4.
 
+import { DRAWER_DEFAULT_WIDTH, TERMINAL_DEFAULT_HEIGHT } from './layout'
+
 export interface OHLCV {
   /** Unix seconds (UTC) */
   time: number
@@ -303,6 +305,12 @@ export interface AppSettings {
   tradeLossColor: string
   /** draw SL/TP risk-reward boxes on the chart */
   showTradeBoxes: boolean
+  /** right-hand drawer width in pixels (drag the divider; double-click resets) */
+  drawerWidth: number
+  /** integrated terminal panel */
+  terminalOpen: boolean
+  /** terminal panel height in pixels */
+  terminalHeight: number
 }
 
 export const DEFAULT_TRADE_WIN_COLOR = '#22c55e'
@@ -324,7 +332,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   strategyParams: {},
   tradeWinColor: DEFAULT_TRADE_WIN_COLOR,
   tradeLossColor: DEFAULT_TRADE_LOSS_COLOR,
-  showTradeBoxes: true
+  showTradeBoxes: true,
+  drawerWidth: DRAWER_DEFAULT_WIDTH,
+  terminalOpen: false,
+  terminalHeight: TERMINAL_DEFAULT_HEIGHT
 }
 
 /** Mirrors `python -m workshop.cli info` output. */
@@ -397,7 +408,7 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErro
 
 export type PickKind = 'file' | 'folder'
 
-export type SmokePass = 'main' | 'indicators' | 'backtest' | 'persist-set' | 'persist-check'
+export type SmokePass = 'main' | 'indicators' | 'backtest' | 'persist-set' | 'persist-check' | 'terminal'
 
 export interface RuntimeFlags {
   smoke: boolean
