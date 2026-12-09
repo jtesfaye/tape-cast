@@ -8,8 +8,13 @@ import {
   TERMINAL_MAX_HEIGHT,
   TERMINAL_MIN_HEIGHT,
   clampDrawerWidth,
+  clampSidebarWidth,
   clampTerminalHeight,
-  resizeByPointer
+  resizeByPointer,
+  resizeSidebarByPointer,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH
 } from './layout'
 
 describe('clampDrawerWidth', () => {
@@ -36,6 +41,20 @@ describe('clampTerminalHeight', () => {
     expect(clampTerminalHeight(900)).toBe(TERMINAL_MAX_HEIGHT)
     expect(clampTerminalHeight(400, 500)).toBe(500 - 160)
     expect(clampTerminalHeight(80, 500)).toBe(TERMINAL_MIN_HEIGHT)
+  })
+})
+
+describe('clampSidebarWidth', () => {
+  it('defaults to 260 and stays inside 200–420', () => {
+    expect(clampSidebarWidth(Number.NaN)).toBe(SIDEBAR_DEFAULT_WIDTH)
+    expect(clampSidebarWidth(10)).toBe(SIDEBAR_MIN_WIDTH)
+    expect(clampSidebarWidth(900)).toBe(SIDEBAR_MAX_WIDTH)
+    expect(clampSidebarWidth(300.6)).toBe(301)
+  })
+
+  it('grows when the pointer moves right', () => {
+    expect(resizeSidebarByPointer(260, 100, 140)).toBe(300)
+    expect(resizeSidebarByPointer(260, 100, 40)).toBe(200)
   })
 })
 

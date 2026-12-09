@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -31,6 +31,13 @@ import { ScriptWatcher } from './scriptWatcher'
 import { SettingsStore } from './settings'
 import { TerminalSessions } from './terminalSessions'
 import { loginShell, terminalEnv, workspaceCwd } from './terminalEnv'
+import { ClaudeCodeProvider } from './agent/ClaudeCodeProvider'
+import { appendAgentLog } from './agent/log'
+import { MockProvider } from './agent/MockProvider'
+import { registerAgentIpc } from './agent/registerAgentIpc'
+import { SessionManager } from './agent/sessionManager'
+import { workshopPaths } from './agent/sessionStore'
+import { resolvePython } from './pythonPath'
 
 const MAX_SCRIPT_BYTES = 2_000_000
 
@@ -58,7 +65,7 @@ const strategyWatcher = new ScriptWatcher(emitScriptChange, 50, 's')
 const python = new PythonBridge({
   repoRoot,
   tempDir: join(app.getPath('temp'), 'backtest-workshop'),
-  getPythonPath: () => settings.get().pythonPath,
+  getPythonPath: () => resolvePython(repoRoot, settings.get().pythonPath),
   onProgress: (p) => mainWindow?.webContents.send(IPC.loadProgress, p)
 })
 
@@ -98,9 +105,35 @@ const terminals = new TerminalSessions(
 )
 
 /** Persistent Python worker: started lazily (warmed after the window loads), restarted on crash/timeout. */
+const agentPaths = workshopPaths(repoRoot)
+const useMockAgent = process.env.WORKSHOP_AGENT === 'mock'
+const claudeProvider = new ClaudeCodeProvider({ log: (line) => appendAgentLog(agentPaths.logs, line) })
+const mockProvider = new MockProvider()
+function sendAgent(channel: string, payload: unknown): void {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return
+  try {
+    win.webContents.send(channel, payload)
+  } catch {
+    // window is closing
+  }
+}
+const agents = new SessionManager({
+  workspaceRoot: repoRoot,
+  defaultProvider: useMockAgent ? 'mock' : 'claude-code',
+  providerFor: (id) => (id === 'mock' ? mockProvider : claudeProvider),
+  getAllowedTools: () => settings.get().agentAllowedTools,
+  getPermissionMode: () => settings.get().agentPermissionMode,
+  onSync: (sync) => sendAgent(IPC.agentSync, sync),
+  onSessions: (list) => sendAgent(IPC.agentSessions, list),
+  openExternal: async (url) => {
+    await shell.openExternal(url)
+  }
+})
+
 const indicatorWorker = new IndicatorWorkerClient({
   repoRoot,
-  getPythonPath: () => settings.get().pythonPath,
+  getPythonPath: () => resolvePython(repoRoot, settings.get().pythonPath),
   getTimeoutMs: () => settings.get().indicatorTimeoutSec * 1000,
   getBacktestTimeoutMs: () => settings.get().backtestTimeoutSec * 1000,
   log: (m) => console.log(m)
@@ -162,6 +195,7 @@ async function capturePng(name: string): Promise<string> {
 }
 
 function registerIpc(): void {
+  registerAgentIpc(ipcMain, agents)
   ipcMain.handle(IPC.getSettings, () => settings.get())
   ipcMain.handle(IPC.setSettings, (_e, patch: Partial<AppSettings>) => settings.set(patch))
   ipcMain.handle(IPC.getRuntime, () => ({ smoke: SMOKE, smokePass: SMOKE_PASS, smokeScripts }))
@@ -279,6 +313,7 @@ function registerIpc(): void {
     python.dispose()
     indicatorWorker.dispose()
     terminals.closeAll()
+    await agents.shutdown()
     await watcher.stop()
     await strategyWatcher.stop()
     app.exit(code)
@@ -355,6 +390,7 @@ app.on('before-quit', () => {
   python.dispose()
   indicatorWorker.dispose()
   terminals.closeAll()
+  void agents.shutdown()
   void watcher.stop()
   void strategyWatcher.stop()
 })

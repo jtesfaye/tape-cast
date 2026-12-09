@@ -242,3 +242,7 @@ Because Lightweight Charts v5 supports `ISeriesPrimitive` canvas hooks, the fron
         
     -   Render trade entry/exit connectors, SL/TP boxes, the collapsible metrics drawer, and click-to-jump trade log synchronization.
         
+-   **Phase 4 — Agent Chat Workspace (Chat | Chart):**
+    
+    -   In-app sessions and a streaming chat with a swappable coding agent (Claude Code CLI behind `AgentProvider`), plus Chart-tab badges when a hidden chart updates. See [SPEC-phase4-chat.md](SPEC-phase4-chat.md).
+        

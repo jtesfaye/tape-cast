@@ -167,6 +167,8 @@ export function TerminalPanel() {
         }
         setMeta({ id: session.id, cwd: session.cwd, shell: session.shell })
         flushIn()
+        const typed = useAppStore.getState().takeTerminalInput()
+        if (typed) void workspace.writeTerminal(session.id, typed)
         resizePty()
         term.focus()
       } catch (e) {

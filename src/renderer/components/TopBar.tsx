@@ -8,6 +8,7 @@ import {
 } from '@shared/types'
 import { workspace } from '../services'
 import { useAppStore } from '../store/useAppStore'
+import { useChatStore } from '../store/useChatStore'
 import { useScriptStore } from '../store/useScriptStore'
 import { useBacktestStore } from '../store/useBacktestStore'
 import { datasetLabel } from '../lib/format'
@@ -172,6 +173,40 @@ function ScriptPill() {
   )
 }
 
+function ViewSwitch() {
+  const view = useAppStore((s) => s.activeView)
+  const setView = useAppStore((s) => s.setActiveView)
+  const badge = useAppStore((s) => s.chartBadge)
+  const sessions = useChatStore((s) => s.sessions)
+  const waiting = sessions.some((s) => s.status === 'awaiting-approval')
+  const running = sessions.some((s) => s.status === 'running')
+  const pill = waiting ? 'needs approval' : running ? 'agent running' : 'agent idle'
+  return (
+    <div className="flex shrink-0 items-center gap-0.5" data-testid="view-switch" role="group" aria-label="View">
+      <button data-testid="view-chat" onClick={() => setView('chat')} className={`${btn} ${view === 'chat' ? active : idle}`}>
+        Chat
+      </button>
+      <button data-testid="view-chart" onClick={() => setView('chart')} className={`${btn} relative ${view === 'chart' ? active : idle}`}>
+        Chart
+        {badge.count > 0 && (
+          <span
+            data-testid="chart-badge"
+            title={badge.tooltip}
+            className={`ml-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] text-white ${badge.error ? 'bg-red-500' : 'bg-emerald-600'}`}
+          >
+            {badge.count}
+          </span>
+        )}
+      </button>
+      {view === 'chart' && (
+        <button data-testid="agent-pill" onClick={() => setView('chat')} className={`${btn} border-border ${idle}`} title="Back to chat">
+          {pill}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function TopBar() {
   const timeframe = useAppStore((s) => s.timeframe)
   const rangePreset = useAppStore((s) => s.rangePreset)
@@ -194,6 +229,7 @@ export function TopBar() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2">
+      <ViewSwitch />
       <DatasetMenu />
 
       <div className="flex items-center gap-0.5" role="group" aria-label="Timeframe">

@@ -4,6 +4,7 @@ import { useScriptStore } from '../store/useScriptStore'
 import { highlightPython } from '../lib/pythonHighlight'
 import { errorLineFor } from '../lib/errorLine'
 import { errorHeadline } from '../lib/agentReport'
+import { useViewerJump } from '../store/useViewerJump'
 
 /**
  * Read-only, syntax-highlighted view of the active script. It re-reads the file whenever the watcher reports a
@@ -14,6 +15,9 @@ export function SourceViewer({ path, revision, traceback, testId = 'script-viewe
   const [text, setText] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const errorRow = useRef<HTMLDivElement | null>(null)
+  const jumpRow = useRef<HTMLDivElement | null>(null)
+  const jump = useViewerJump()
+  const jumpHere = jump.path != null && path != null && (jump.path === path || jump.path.replace(/\\/g, '/').endsWith(path.replace(/\\/g, '/')) || path.replace(/\\/g, '/').endsWith(jump.path.replace(/\\/g, '/')))
 
   useEffect(() => {
     if (!path) {
@@ -41,7 +45,8 @@ export function SourceViewer({ path, revision, traceback, testId = 'script-viewe
 
   useEffect(() => {
     if (errLine !== null) errorRow.current?.scrollIntoView({ block: 'center' })
-  }, [errLine, text])
+    else if (jumpHere && jump.line) jumpRow.current?.scrollIntoView({ block: 'center' })
+  }, [errLine, text, jumpHere, jump.line, jump.token])
 
   if (!path) return <div className="p-3 text-muted">No script selected.</div>
   if (loadError && text === null) return <div className="p-3 text-red-400">Could not read the script: {loadError}</div>
@@ -57,7 +62,7 @@ export function SourceViewer({ path, revision, traceback, testId = 'script-viewe
             return (
               <div
                 key={i}
-                ref={isErr ? errorRow : undefined}
+                ref={isErr ? errorRow : jumpHere && n === jump.line ? jumpRow : undefined}
                 data-testid={isErr ? 'viewer-error-line' : undefined}
                 data-line={isErr ? n : undefined}
                 className={`flex ${isErr ? 'border-l-2 border-red-500 bg-red-500/20' : 'border-l-2 border-transparent'}`}

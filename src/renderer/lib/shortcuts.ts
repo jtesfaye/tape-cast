@@ -40,9 +40,29 @@ export function tradeNavDelta(e: KeyLike & { target?: unknown }): -1 | 1 | null 
 }
 
 export interface ShortcutActions {
+  /** Chart-view shortcuts stay the default so existing callers keep Run Indicator / Run Backtest. */
+  view?: 'chat' | 'chart'
   runIndicator: () => void
   runBacktest?: () => void
   toggleTerminal?: () => void
+  showChat?: () => void
+  showChart?: () => void
+  cycleView?: (dir: 1 | -1) => void
+  newSession?: () => void
+  focusSearch?: () => void
+  sendChat?: () => void
+}
+
+function commandKey(e: KeyLike): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.altKey
+}
+
+/** Cmd/Ctrl+Shift+] cycles forward, Cmd/Ctrl+Shift+[ cycles back. */
+export function viewCycleDirection(e: KeyLike): 1 | -1 | null {
+  if (!commandKey(e) || !e.shiftKey) return null
+  if (e.key === ']' || e.key === '}' || e.code === 'BracketRight') return 1
+  if (e.key === '[' || e.key === '{' || e.code === 'BracketLeft') return -1
+  return null
 }
 
 /**
@@ -50,14 +70,39 @@ export interface ShortcutActions {
  * (the browser/Electron "reload"). Returns true if the event was handled.
  */
 export function handleGlobalShortcut(e: KeyLike, actions: ShortcutActions): boolean {
+  const view = actions.view ?? 'chart'
+  if (commandKey(e) && !e.shiftKey && (e.key === '1' || e.key === '2')) {
+    e.preventDefault()
+    if (!e.repeat) (e.key === '1' ? actions.showChat : actions.showChart)?.()
+    return true
+  }
+  const cycle = viewCycleDirection(e)
+  if (cycle) {
+    e.preventDefault()
+    if (!e.repeat) actions.cycleView?.(cycle)
+    return true
+  }
+  if (commandKey(e) && !e.shiftKey && e.key.toLowerCase() === 'n') {
+    e.preventDefault()
+    if (!e.repeat) actions.newSession?.()
+    return true
+  }
+  if (commandKey(e) && !e.shiftKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    if (!e.repeat) actions.focusSearch?.()
+    return true
+  }
   if (isRunIndicatorShortcut(e)) {
     e.preventDefault()
-    if (!e.repeat) actions.runIndicator()
+    if (!e.repeat && view === 'chart') actions.runIndicator()
     return true
   }
   if (isRunBacktestShortcut(e)) {
     e.preventDefault()
-    if (!e.repeat) actions.runBacktest?.()
+    if (!e.repeat) {
+      if (view === 'chat') actions.sendChat?.()
+      else actions.runBacktest?.()
+    }
     return true
   }
   if (isToggleTerminalShortcut(e)) {

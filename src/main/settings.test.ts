@@ -44,4 +44,30 @@ describe('sanitize (backtest settings)', () => {
     expect(sanitize({ drawerWidth: 9000 }).drawerWidth).toBe(720)
     expect(sanitize({ terminalOpen: 'yes' as never }).terminalOpen).toBe(false)
   })
+
+  it('chat defaults: Chat view, ask permission, badge-only after an edit, and the allow-list drops skip-permissions', () => {
+    const fresh = sanitize({})
+    expect(fresh.activeView).toBe('chat')
+    expect(fresh.sidebarWidth).toBe(260)
+    expect(fresh.agentPermissionMode).toBe('ask')
+    expect(fresh.agentAfterEdit).toBe('badge')
+    expect(fresh.showTurnCost).toBe(false)
+    expect(fresh.agentAutoRetry).toBe(false)
+    expect(fresh.agentAllowedTools).toContain('Read')
+    const custom = sanitize({
+      activeView: 'chart',
+      sidebarWidth: 10,
+      agentPermissionMode: 'auto-edit',
+      agentAfterEdit: 'switch',
+      showTurnCost: true,
+      agentAutoRetry: true,
+      agentAllowedTools: ['Bash(git:*)', '--dangerously-skip-permissions', 'no spaces', 'Edit']
+    })
+    expect(custom.activeView).toBe('chart')
+    expect(custom.sidebarWidth).toBe(200)
+    expect(custom.agentPermissionMode).toBe('auto-edit')
+    expect(custom.agentAfterEdit).toBe('switch')
+    expect(custom.agentAllowedTools).toEqual(['Bash(git:*)', 'Edit'])
+    expect(sanitize({ activeView: 'lab' as never }).activeView).toBe('chat')
+  })
 })

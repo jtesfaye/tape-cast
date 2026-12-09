@@ -9,6 +9,11 @@ export const CHART_MIN_WIDTH = 360
 export const TERMINAL_DEFAULT_HEIGHT = 240
 export const TERMINAL_MIN_HEIGHT = 120
 export const TERMINAL_MAX_HEIGHT = 560
+
+/** Chat session list. The conversation takes the rest of the row. */
+export const SIDEBAR_DEFAULT_WIDTH = 260
+export const SIDEBAR_MIN_WIDTH = 200
+export const SIDEBAR_MAX_WIDTH = 420
 /** Leave the chart at least this tall when the terminal is open and the window allows it. */
 export const CHART_MIN_HEIGHT = 160
 
@@ -49,4 +54,14 @@ export function clampTerminalHeight(height: number, available?: number): number 
  */
 export function resizeByPointer(start: number, origin: number, client: number, clamp: (n: number) => number): number {
   return clamp(start + (origin - client))
+}
+
+/** Left sidebar: dragging right grows it (the opposite of the right-hand drawer). */
+export function resizeSidebarByPointer(start: number, origin: number, client: number): number {
+  return clampSidebarWidth(start + (client - origin))
+}
+
+export function clampSidebarWidth(width: number): number {
+  const n = finiteOr(width, SIDEBAR_DEFAULT_WIDTH)
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, n))
 }

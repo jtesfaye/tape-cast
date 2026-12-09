@@ -5,7 +5,10 @@ import { useScriptStore } from '../store/useScriptStore'
 import { useBacktestStore } from '../store/useBacktestStore'
 import { classifyError } from '../lib/scriptStatus'
 import { errorHeadline, formatAgentReport } from '../lib/agentReport'
+import { EMPTY_CHIPS } from '@shared/agent'
+import { lastErrorChipText, workshopContext } from '@shared/chips'
 import { copyText } from '../lib/clipboard'
+import { useChatStore } from '../store/useChatStore'
 
 interface ErrorToastProps {
   testId: string
@@ -48,6 +51,19 @@ function ErrorToast({ testId, title, traceback, keeps, report }: ErrorToastProps
       <div className="mt-2 flex items-center gap-2">
         <button className="rounded border border-border px-2 py-1 hover:bg-hover" onClick={() => void copy()}>
           Copy Traceback for Agent
+        </button>
+        <button
+          className="rounded border border-border px-2 py-1 hover:bg-hover"
+          data-testid="send-to-chat"
+          onClick={() =>
+            void useChatStore.getState().sendText(
+              'Please fix this error.',
+              { ...EMPTY_CHIPS, lastError: true },
+              workshopContext([lastErrorChipText(traceback)])
+            )
+          }
+        >
+          Send to Chat
         </button>
         {copied === 'ok' && <span className="text-emerald-400">Copied</span>}
         {copied === 'fail' && <span className="text-red-400">Copy failed</span>}

@@ -14,12 +14,13 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 // per pass; the main pass has the most steps (loads, indicator runs, 2 x 5 perf saves) and must outlast the
 // renderer's own, more specific waits so a stall reports *what* stalled instead of a bare kill
-const TIMEOUT_MS = { main: 240_000, indicators: 240_000, backtest: 300_000, 'persist-set': 90_000, 'persist-check': 90_000, terminal: 90_000 }
+const TIMEOUT_MS = { main: 240_000, indicators: 240_000, backtest: 300_000, 'persist-set': 90_000, 'persist-check': 90_000, terminal: 90_000, chat: 120_000, 'chat-persist': 90_000 }
 // `npm run smoke -- --size=1024x720` exercises a narrow window (default 1440x900, clamped to the screen)
 const sizeArg = process.argv.find((a) => a.startsWith('--size='))?.slice(7)
 // `npm run smoke -- --only=backtest` runs a single pass (development aid; the full run is what counts)
 const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice(7)
 const USER_DATA = join(tmpdir(), 'backtest-workshop-smoke-userdata')
+const WORKSHOP_DIR = join(tmpdir(), 'backtest-workshop-smoke-workshop')
 
 const PASSES = [
   {
@@ -66,11 +67,17 @@ const PASSES = [
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
   { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] },
   // no market data: terminal echo + drawer drag. Safe to run with --only=terminal
-  { name: 'terminal', expect: [/^SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=\d+ closed=1$/m] }
+  { name: 'terminal', expect: [/^SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=\d+ closed=1$/m] },
+  {
+    name: 'chat',
+    expect: [/^SMOKE_CHAT_VIEW_OK range_unchanged=1$/m, /^SMOKE_CHAT_OK /m, /^SMOKE_CHAT_LIMIT_OK$/m, /^SMOKE_CHAT_BADGE_OK$/m]
+  },
+  { name: 'chat-persist', expect: [/^SMOKE_CHAT_PERSIST_OK sessions=[1-9]\d*$/m] }
 ]
 
 function reset() {
   rmSync(USER_DATA, { recursive: true, force: true })
+  rmSync(WORKSHOP_DIR, { recursive: true, force: true })
 }
 
 function runPass(pass) {
@@ -82,6 +89,8 @@ function runPass(pass) {
         WORKSHOP_SMOKE: '1',
         WORKSHOP_SMOKE_PASS: pass.name,
         WORKSHOP_SMOKE_USERDATA: USER_DATA,
+        WORKSHOP_DIR,
+        WORKSHOP_AGENT: pass.name === 'chat' || pass.name === 'chat-persist' ? 'mock' : process.env.WORKSHOP_AGENT,
         ...(sizeArg ? { WORKSHOP_SMOKE_SIZE: sizeArg } : {})
       }
     })
@@ -110,7 +119,8 @@ let allOk = true
 try {
   await buildAll()
   reset()
-  for (const pass of PASSES.filter((p) => !onlyArg || p.name === onlyArg)) {
+  const only = new Set((onlyArg || '').split(',').filter(Boolean))
+  for (const pass of PASSES.filter((p) => only.size === 0 || only.has(p.name))) {
     if (!(await runPass(pass))) {
       allOk = false
       break
@@ -119,5 +129,5 @@ try {
 } finally {
   reset()
 }
-if (allOk) console.log(onlyArg ? `SMOKE_PASS_OK (${onlyArg} only)` : 'SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check, terminal)')
+if (allOk) console.log(onlyArg ? `SMOKE_PASS_OK (${onlyArg} only)` : 'SMOKE_ALL_OK (main, indicators, backtest, persist-set, persist-check, terminal, chat, chat-persist)')
 process.exit(allOk ? 0 : 1)

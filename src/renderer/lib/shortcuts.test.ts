@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, isToggleTerminalShortcut, tradeNavDelta, type KeyLike } from './shortcuts'
+import { handleGlobalShortcut, isRunBacktestShortcut, isRunIndicatorShortcut, isToggleTerminalShortcut, tradeNavDelta, viewCycleDirection, type KeyLike } from './shortcuts'
 
 function key(over: Partial<Omit<KeyLike, 'preventDefault'>>) {
   const spy = vi.fn()
@@ -99,6 +99,51 @@ describe('Ctrl+` terminal shortcut', () => {
     const e = key({ key: '`', ctrlKey: true, repeat: true })
     expect(handleGlobalShortcut(e, { runIndicator: vi.fn(), toggleTerminal: toggle })).toBe(true)
     expect(toggle).not.toHaveBeenCalled()
+  })
+})
+
+describe('chat and chart view shortcuts', () => {
+  it('Cmd/Ctrl+1 and +2 switch views, and Shift+] / [ cycle', () => {
+    const showChat = vi.fn()
+    const showChart = vi.fn()
+    const cycleView = vi.fn()
+    const chat = key({ key: '1', metaKey: true })
+    expect(handleGlobalShortcut(chat, { runIndicator: vi.fn(), showChat, showChart })).toBe(true)
+    expect(showChat).toHaveBeenCalledTimes(1)
+    const chart = key({ key: '2', ctrlKey: true })
+    expect(handleGlobalShortcut(chart, { runIndicator: vi.fn(), showChat, showChart })).toBe(true)
+    expect(showChart).toHaveBeenCalledTimes(1)
+    expect(viewCycleDirection(key({ key: ']', metaKey: true, shiftKey: true, code: 'BracketRight' }))).toBe(1)
+    expect(viewCycleDirection(key({ key: '[', ctrlKey: true, shiftKey: true, code: 'BracketLeft' }))).toBe(-1)
+    const cycle = key({ key: ']', metaKey: true, shiftKey: true })
+    handleGlobalShortcut(cycle, { runIndicator: vi.fn(), cycleView })
+    expect(cycleView).toHaveBeenCalledWith(1)
+  })
+
+  it('Cmd+R and Cmd+Enter are chart-only; in chat, Enter-chord sends', () => {
+    const runIndicator = vi.fn()
+    const runBacktest = vi.fn()
+    const sendChat = vi.fn()
+    const chartRun = key({ key: 'r', metaKey: true })
+    handleGlobalShortcut(chartRun, { view: 'chart', runIndicator, runBacktest, sendChat })
+    expect(runIndicator).toHaveBeenCalledTimes(1)
+    const chatRun = key({ key: 'r', metaKey: true })
+    handleGlobalShortcut(chatRun, { view: 'chat', runIndicator, runBacktest, sendChat })
+    expect(runIndicator).toHaveBeenCalledTimes(1)
+    expect(chatRun.spy).toHaveBeenCalled()
+    const send = key({ key: 'Enter', metaKey: true })
+    handleGlobalShortcut(send, { view: 'chat', runIndicator, runBacktest, sendChat })
+    expect(sendChat).toHaveBeenCalledTimes(1)
+    expect(runBacktest).not.toHaveBeenCalled()
+  })
+
+  it('Cmd+N starts a session and Cmd+K focuses search', () => {
+    const newSession = vi.fn()
+    const focusSearch = vi.fn()
+    handleGlobalShortcut(key({ key: 'n', metaKey: true }), { runIndicator: vi.fn(), newSession, focusSearch })
+    handleGlobalShortcut(key({ key: 'k', ctrlKey: true }), { runIndicator: vi.fn(), newSession, focusSearch })
+    expect(newSession).toHaveBeenCalledTimes(1)
+    expect(focusSearch).toHaveBeenCalledTimes(1)
   })
 })
 

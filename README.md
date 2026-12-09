@@ -47,7 +47,7 @@ If the volume isn't mounted the app shows a non-blocking message; use **Open fil
 **Open folder…** (a Databento dir) in the dataset menu instead.
 
 ### Smoke test (`npm run smoke`)
-Builds, then launches the app six times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
+Builds, then launches the app eight times with `WORKSHOP_SMOKE=1` (each with a hard timeout, isolated `userData`):
 1. **main** – loads the default dataset at 5m then 1h through the normal renderer → service → Python path, checks the
    48px top bar isn't clipped/wrapped and that the Auto-Reload label reads exactly "Auto-Reload", prints
    `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
@@ -74,6 +74,29 @@ Builds, then launches the app six times with `WORKSHOP_SMOKE=1` (each with a har
    `$TMPDIR/backtest-workshop-smoke-terminal-open.png`. `npm run smoke -- --only=terminal` runs just this pass.
 
 The smoke `userData` folder is reset before and after. `npm run smoke -- --size=1024x720` exercises a narrow window.
+7. **chat** – mock agent only (`WORKSHOP_AGENT=mock`), no market data. Synthetic candles, Chat | Chart with an unchanged
+   viewport (`SMOKE_CHAT_VIEW_OK range_unchanged=1`), two sessions and a streamed reply (`SMOKE_CHAT_OK`), an approval
+   deny, the usage-limit banner (`SMOKE_CHAT_LIMIT_OK`), and a Chart-tab badge after a mock edit (`SMOKE_CHAT_BADGE_OK`).
+8. **chat-persist** – a fresh process reads those sessions back (`SMOKE_CHAT_PERSIST_OK`).
+
+## Chat (Phase 4)
+
+The window opens on **Chat** (change it with the Chat | Chart control, or `Cmd/Ctrl+1` and `Cmd/Ctrl+2`). The chart stays
+mounted while you chat, so zoom, overlays, the drawer, and a running backtest are still there when you switch back.
+`Cmd/Ctrl+Enter` sends in Chat and runs a backtest on the Chart. `Cmd/Ctrl+R` runs the indicator only on the Chart.
+
+Sessions live in `.workshop/` inside the repo (gitignored): a sidebar to create, rename, pin, search, and delete (8s undo).
+The conversation streams from the `claude` CLI already logged in on this machine (`claude -p` stream-json). It uses the
+repo as its working directory, so `CLAUDE.md` is loaded. The app never reads or stores credentials. Set `WORKSHOP_AGENT=mock`
+to replay a scripted agent instead; tests and smoke do that and do not contact Claude.
+
+Tool calls show as one collapsed row. Edits of `indicators/` or `strategies/` can be opened on the chart. Context chips
+above the composer (Chart, Script, Last run, Last error, Screenshot) append a `<workshop-context>` block. Last error turns
+on when a run fails, and the error toast has **Send to Chat**. Ask is the default permission mode; `--dangerously-skip-permissions`
+is never passed. A usage-limit banner counts down to the reset. `npm run agent:live-check` runs one real turn against the
+CLI (manual; it spends a little usage) to catch protocol drift.
+
+Details: `docs/SPEC-phase4-chat.md`.
 
 ## Resizing the side panel
 

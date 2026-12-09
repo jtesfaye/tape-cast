@@ -1,5 +1,14 @@
 import { create } from 'zustand'
-import { clampDrawerWidth, clampTerminalHeight, DRAWER_DEFAULT_WIDTH, TERMINAL_DEFAULT_HEIGHT } from '@shared/layout'
+import type { AfterEditBehavior, AppViewId, PermissionMode } from '@shared/agent'
+import { APP_VIEWS } from '@shared/agent'
+import {
+  clampDrawerWidth,
+  clampSidebarWidth,
+  clampTerminalHeight,
+  DRAWER_DEFAULT_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
+  TERMINAL_DEFAULT_HEIGHT
+} from '@shared/layout'
 import {
   DEFAULT_MAX_BARS,
   DEFAULT_SETTINGS,
@@ -44,6 +53,16 @@ interface AppState {
   terminalOpen: boolean
   terminalHeight: number
   drawerTab: DrawerTab
+  activeView: AppViewId
+  sidebarWidth: number
+  afterEdit: AfterEditBehavior
+  showTurnCost: boolean
+  agentPermissionMode: PermissionMode
+  agentAllowedTools: string[]
+  agentAutoRetry: boolean
+  /** Keystrokes to write once the terminal pty exists (login prompt). */
+  terminalTypeahead: string | null
+  chartBadge: { count: number; error: boolean; tooltip: string }
 
   datasetInfo: DatasetInfo | null
   bars: OHLCV[]
@@ -74,6 +93,19 @@ interface AppState {
   resetTerminalHeight: () => void
   setDrawerTab: (t: DrawerTab) => void
   reportRendered: (r: RenderedInfo) => void
+  setActiveView: (view: AppViewId) => void
+  cycleView: (dir: 1 | -1) => void
+  setSidebarWidth: (width: number, persistChange?: boolean) => void
+  resetSidebarWidth: () => void
+  setAfterEdit: (mode: AfterEditBehavior) => void
+  setShowTurnCost: (on: boolean) => void
+  setAgentPermissionMode: (mode: PermissionMode) => void
+  setAgentAllowedTools: (tools: string[]) => void
+  setAgentAutoRetry: (on: boolean) => void
+  queueTerminalInput: (text: string) => void
+  takeTerminalInput: () => string | null
+  noteChartRun: (error: boolean, tooltip: string) => void
+  clearChartBadge: () => void
 }
 
 let reqSeq = 0
@@ -136,6 +168,15 @@ export const useAppStore = create<AppState>((set, get) => {
     terminalOpen: DEFAULT_SETTINGS.terminalOpen,
     terminalHeight: DEFAULT_SETTINGS.terminalHeight,
     drawerTab: 'script',
+    activeView: DEFAULT_SETTINGS.activeView,
+    sidebarWidth: DEFAULT_SETTINGS.sidebarWidth,
+    afterEdit: DEFAULT_SETTINGS.agentAfterEdit,
+    showTurnCost: DEFAULT_SETTINGS.showTurnCost,
+    agentPermissionMode: DEFAULT_SETTINGS.agentPermissionMode,
+    agentAllowedTools: DEFAULT_SETTINGS.agentAllowedTools,
+    agentAutoRetry: DEFAULT_SETTINGS.agentAutoRetry,
+    terminalTypeahead: null,
+    chartBadge: { count: 0, error: false, tooltip: '' },
 
     datasetInfo: null,
     bars: [],
@@ -162,7 +203,14 @@ export const useAppStore = create<AppState>((set, get) => {
         drawerOpen: s.drawerOpen,
         drawerWidth: clampDrawerWidth(s.drawerWidth),
         terminalOpen: Boolean(s.terminalOpen),
-        terminalHeight: clampTerminalHeight(s.terminalHeight)
+        terminalHeight: clampTerminalHeight(s.terminalHeight),
+        activeView: s.activeView === 'chart' ? 'chart' : 'chat',
+        sidebarWidth: clampSidebarWidth(s.sidebarWidth),
+        afterEdit: s.agentAfterEdit,
+        showTurnCost: Boolean(s.showTurnCost),
+        agentPermissionMode: s.agentPermissionMode,
+        agentAllowedTools: s.agentAllowedTools,
+        agentAutoRetry: Boolean(s.agentAutoRetry)
       })
       if (opts?.autoLoad !== false) await load(true)
     },
@@ -232,6 +280,72 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setDrawerTab: (drawerTab) => set({ drawerTab }),
-    reportRendered: (rendered) => set({ rendered })
+    reportRendered: (rendered) => set({ rendered }),
+
+    setActiveView: (activeView) => {
+      set({ activeView })
+      if (activeView === 'chart') set({ chartBadge: { count: 0, error: false, tooltip: '' } })
+      persist({ activeView })
+    },
+
+    cycleView: (dir) => {
+      const current = get().activeView
+      const i = APP_VIEWS.indexOf(current)
+      const next = APP_VIEWS[(i + dir + APP_VIEWS.length) % APP_VIEWS.length]
+      get().setActiveView(next)
+    },
+
+    setSidebarWidth: (width, persistChange = false) => {
+      const sidebarWidth = clampSidebarWidth(width)
+      set({ sidebarWidth })
+      if (persistChange) persist({ sidebarWidth })
+    },
+
+    resetSidebarWidth: () => {
+      set({ sidebarWidth: SIDEBAR_DEFAULT_WIDTH })
+      persist({ sidebarWidth: SIDEBAR_DEFAULT_WIDTH })
+    },
+
+    setAfterEdit: (afterEdit) => {
+      set({ afterEdit })
+      persist({ agentAfterEdit: afterEdit })
+    },
+
+    setShowTurnCost: (showTurnCost) => {
+      set({ showTurnCost })
+      persist({ showTurnCost })
+    },
+
+    setAgentPermissionMode: (agentPermissionMode) => {
+      set({ agentPermissionMode })
+      persist({ agentPermissionMode })
+    },
+
+    setAgentAllowedTools: (agentAllowedTools) => {
+      set({ agentAllowedTools })
+      persist({ agentAllowedTools })
+    },
+
+    setAgentAutoRetry: (agentAutoRetry) => {
+      set({ agentAutoRetry })
+      persist({ agentAutoRetry })
+    },
+
+    queueTerminalInput: (terminalTypeahead) => set({ terminalTypeahead }),
+
+    takeTerminalInput: () => {
+      const text = get().terminalTypeahead
+      if (text) set({ terminalTypeahead: null })
+      return text
+    },
+
+    noteChartRun: (error, tooltip) => {
+      if (get().activeView === 'chart' || get().afterEdit === 'stay') return
+      set((s) => ({
+        chartBadge: { count: s.chartBadge.count + 1, error, tooltip }
+      }))
+    },
+
+    clearChartBadge: () => set({ chartBadge: { count: 0, error: false, tooltip: '' } })
   }
 })
