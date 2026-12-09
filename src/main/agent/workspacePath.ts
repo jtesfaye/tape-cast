@@ -14,8 +14,18 @@ export function resolveInsideWorkspace(root: string, candidate: string, probe: P
   if (!candidate || candidate.includes('\0')) return null
   const exists = probe.exists ?? existsSync
   const real = probe.realpath ?? ((p: string) => realpathSync(p))
-  const base = resolve(root)
-  const abs = resolve(base, candidate)
+  const logicalBase = resolve(root)
+  // Compare canonical paths on both sides: on macOS the temp dir (and some home dirs) is reached
+  // through a symlink (/var -> /private/var), so a realpath'd target would otherwise look "outside".
+  let base = logicalBase
+  if (exists(base)) {
+    try {
+      base = real(base)
+    } catch {
+      return null
+    }
+  }
+  const abs = resolve(logicalBase, candidate)
   let current = abs
   const suffix: string[] = []
   while (!exists(current)) {
@@ -35,5 +45,6 @@ export function resolveInsideWorkspace(root: string, candidate: string, probe: P
   const target = suffix.length ? resolve(rooted, ...suffix) : rooted
   const rel = relative(base, target)
   if (rel.startsWith('..') || isAbsolute(rel)) return null
-  return target
+  // hand back the caller's own (logical) spelling of the path, not the canonical one
+  return abs
 }

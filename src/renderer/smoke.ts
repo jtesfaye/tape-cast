@@ -280,6 +280,9 @@ async function passMain(): Promise<void> {
 /** Run Backtest wiring: top-bar button and Cmd+Enter both run the active strategy on the chart's window. */
 async function backtestCheck(): Promise<void> {
   const bt = useBacktestStore
+  // The app opens on the Chat view by default, where Cmd+Enter sends a chat message, so switch to Chart first.
+  useAppStore.getState().setActiveView('chart')
+  await nextFrame()
   await bt.getState().init()
   if (!bt.getState().strategyPath) throw new SmokeFail('backtest: no active strategy path in settings')
   const button = byTestId<HTMLButtonElement>('run-backtest')
