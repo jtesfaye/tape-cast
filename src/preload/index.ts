@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type ScriptChangeMessage, type TerminalDataEvent, type TerminalExitEvent, type WorkshopBridge } from '../shared/ipc'
+import type { AgentSync, SessionList } from '../shared/agent'
 import type { LoadProgress } from '../shared/types'
 
 const bridge: WorkshopBridge = {
@@ -44,6 +45,38 @@ const bridge: WorkshopBridge = {
     const listener = (_e: unknown, ev: TerminalExitEvent): void => cb(ev)
     ipcRenderer.on(IPC.terminalExit, listener)
     return () => ipcRenderer.removeListener(IPC.terminalExit, listener)
+  },
+  detectAgents: () => ipcRenderer.invoke(IPC.detectAgents),
+  listSessions: () => ipcRenderer.invoke(IPC.listSessions),
+  loadSession: (id) => ipcRenderer.invoke(IPC.loadSession, id),
+  createSession: (provider) => ipcRenderer.invoke(IPC.createSession, provider),
+  renameSession: (id, title) => ipcRenderer.invoke(IPC.renameSession, id, title),
+  deleteSession: (id) => ipcRenderer.invoke(IPC.deleteSession, id),
+  restoreSession: (id) => ipcRenderer.invoke(IPC.restoreSession, id),
+  pinSession: (id, pinned) => ipcRenderer.invoke(IPC.pinSession, id, pinned),
+  searchSessions: (query) => ipcRenderer.invoke(IPC.searchSessions, query),
+  sendMessage: (req) => ipcRenderer.invoke(IPC.sendMessage, req),
+  interruptAgent: (sessionId) => ipcRenderer.invoke(IPC.interruptAgent, sessionId),
+  respondPermission: (sessionId, requestId, decision) =>
+    ipcRenderer.invoke(IPC.respondPermission, sessionId, requestId, decision),
+  setSessionOptions: (sessionId, patch) => ipcRenderer.invoke(IPC.setSessionOptions, sessionId, patch),
+  resumeSession: (sessionId) => ipcRenderer.invoke(IPC.resumeSession, sessionId),
+  continueWithSummary: (sessionId) => ipcRenderer.invoke(IPC.continueWithSummary, sessionId),
+  startFresh: (sessionId) => ipcRenderer.invoke(IPC.startFresh, sessionId),
+  cancelQueued: (sessionId, messageId) => ipcRenderer.invoke(IPC.cancelQueued, sessionId, messageId),
+  noteChartRun: (sessionId, note) => ipcRenderer.invoke(IPC.noteChartRun, sessionId, note),
+  getUsage: () => ipcRenderer.invoke(IPC.getUsage),
+  saveAttachment: (sessionId, dataUrl) => ipcRenderer.invoke(IPC.saveAttachment, sessionId, dataUrl),
+  openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url),
+  onAgentSync: (cb) => {
+    const listener = (_e: unknown, sync: AgentSync): void => cb(sync)
+    ipcRenderer.on(IPC.agentSync, listener)
+    return () => ipcRenderer.removeListener(IPC.agentSync, listener)
+  },
+  onAgentSessions: (cb) => {
+    const listener = (_e: unknown, list: SessionList): void => cb(list)
+    ipcRenderer.on(IPC.agentSessions, listener)
+    return () => ipcRenderer.removeListener(IPC.agentSessions, listener)
   }
 }
 

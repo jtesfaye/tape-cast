@@ -1,6 +1,8 @@
 // Types shared by main, preload and renderer. Matches docs/SPEC.md section 4.
 
-import { DRAWER_DEFAULT_WIDTH, TERMINAL_DEFAULT_HEIGHT } from './layout'
+import type { AfterEditBehavior, AppViewId, PermissionMode } from './agent'
+import { DEFAULT_ALLOWED_TOOLS } from './agent'
+import { DRAWER_DEFAULT_WIDTH, SIDEBAR_DEFAULT_WIDTH, TERMINAL_DEFAULT_HEIGHT } from './layout'
 
 export interface OHLCV {
   /** Unix seconds (UTC) */
@@ -286,7 +288,7 @@ export interface AppSettings {
   rangePreset: RangePreset
   autoReload: boolean
   drawerOpen: boolean
-  /** Python interpreter; null = <repo>/.venv/bin/python */
+  /** Python interpreter; null = the repo venv (bin/python or Scripts/python.exe). */
   pythonPath: string | null
   /** active indicator script (default: <repo>/indicators/ema.py, filled in by main) */
   activeScriptPath: string | null
@@ -311,6 +313,19 @@ export interface AppSettings {
   terminalOpen: boolean
   /** terminal panel height in pixels */
   terminalHeight: number
+  /** Last top-level view. Default is Chat (Phase 4 decision D1). */
+  activeView: AppViewId
+  /** Chat session sidebar width in pixels. */
+  sidebarWidth: number
+  /** Ask before tool use outside the allow-list (D8). Auto-edit still asks for shell. */
+  agentPermissionMode: PermissionMode
+  agentAllowedTools: string[]
+  /** What to do after an agent edit re-runs a script while Chat is showing. */
+  agentAfterEdit: AfterEditBehavior
+  /** Show duration and cost on a turn. Off: this app uses a subscription, not metered billing. */
+  showTurnCost: boolean
+  /** Resend the preserved draft when the usage window resets. Off by default. */
+  agentAutoRetry: boolean
 }
 
 export const DEFAULT_TRADE_WIN_COLOR = '#22c55e'
@@ -335,7 +350,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showTradeBoxes: true,
   drawerWidth: DRAWER_DEFAULT_WIDTH,
   terminalOpen: false,
-  terminalHeight: TERMINAL_DEFAULT_HEIGHT
+  terminalHeight: TERMINAL_DEFAULT_HEIGHT,
+  activeView: 'chat',
+  sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+  agentPermissionMode: 'ask',
+  agentAllowedTools: [...DEFAULT_ALLOWED_TOOLS],
+  agentAfterEdit: 'badge',
+  showTurnCost: false,
+  agentAutoRetry: false
 }
 
 /** Mirrors `python -m workshop.cli info` output. */
@@ -408,7 +430,15 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: WorkshopErro
 
 export type PickKind = 'file' | 'folder'
 
-export type SmokePass = 'main' | 'indicators' | 'backtest' | 'persist-set' | 'persist-check' | 'terminal'
+export type SmokePass =
+  | 'main'
+  | 'indicators'
+  | 'backtest'
+  | 'persist-set'
+  | 'persist-check'
+  | 'terminal'
+  | 'chat'
+  | 'chat-persist'
 
 export interface RuntimeFlags {
   smoke: boolean

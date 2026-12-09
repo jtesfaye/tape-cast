@@ -13,12 +13,13 @@ import type {
   WorkshopErrorCode
 } from '../shared/types'
 import { DEFAULT_MAX_BARS } from '../shared/types'
+import { resolvePython } from './pythonPath'
 
 export type SpawnFn = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
 
 export interface IndicatorWorkerOptions {
   repoRoot: string
-  /** interpreter from settings, null = <repo>/.venv/bin/python */
+  /** interpreter from settings, null = the repo venv (bin/python or Scripts/python.exe) */
   getPythonPath: () => string | null
   /** per-run timeout (settings: indicatorTimeoutSec) */
   getTimeoutMs: () => number
@@ -337,7 +338,7 @@ export class IndicatorWorkerClient {
 
   private ensureChild(): ChildProcess {
     if (this.child) return this.child
-    const python = this.opts.getPythonPath() ?? join(this.opts.repoRoot, '.venv', 'bin', 'python')
+    const python = resolvePython(this.opts.repoRoot, this.opts.getPythonPath())
     if (!existsSync(python)) throw new Error(`Python interpreter not found: ${python}`)
     const spawnFn = this.opts.spawnFn ?? (spawn as SpawnFn)
     const child = spawnFn(python, ['-m', 'workshop.cli', 'worker'], {

@@ -20,7 +20,7 @@ export interface ShellLaunch {
  */
 export function loginShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): ShellLaunch {
   if (platform === 'win32') {
-    const file = (env.SHELL && env.SHELL.trim()) || env.ComSpec || env.COMSPEC || 'cmd.exe'
+    const file = (env.SHELL && env.SHELL.trim()) || env.ComSpec || env.COMSPEC || 'powershell.exe'
     const base = file.replace(/^.*[\\/]/, '').toLowerCase()
     if (base === 'cmd.exe' || base === 'cmd') return { file, args: [] }
     if (base.includes('powershell')) return { file, args: ['-NoLogo'] }

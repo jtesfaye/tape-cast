@@ -19,6 +19,10 @@ describe('loginShell', () => {
     })
   })
 
+  it('falls back to PowerShell when Windows has no SHELL and no ComSpec', () => {
+    expect(loginShell({}, 'win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] })
+  })
+
   it('does not pass -l to cmd.exe', () => {
     expect(loginShell({ ComSpec: 'C:\\Windows\\System32\\cmd.exe' }, 'win32')).toEqual({
       file: 'C:\\Windows\\System32\\cmd.exe',

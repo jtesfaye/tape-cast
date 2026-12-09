@@ -1,4 +1,16 @@
 import type {
+  AgentDetectResult,
+  AgentSync,
+  ChatSession,
+  SearchHit,
+  SendMessageRequest,
+  SessionFile,
+  SessionList,
+  SessionOptionsPatch,
+  PermissionDecision,
+  UsageSnapshot
+} from './agent'
+import type {
   AppSettings,
   BacktestResultPayload,
   CompactBar,
@@ -50,7 +62,31 @@ export const IPC = {
   loadProgress: 'workspace:loadProgress',
   scriptChanged: 'workspace:scriptChanged',
   terminalData: 'workspace:terminalData',
-  terminalExit: 'workspace:terminalExit'
+  terminalExit: 'workspace:terminalExit',
+  detectAgents: 'agent:detect',
+  listSessions: 'agent:listSessions',
+  loadSession: 'agent:loadSession',
+  createSession: 'agent:createSession',
+  renameSession: 'agent:renameSession',
+  deleteSession: 'agent:deleteSession',
+  restoreSession: 'agent:restoreSession',
+  pinSession: 'agent:pinSession',
+  searchSessions: 'agent:searchSessions',
+  sendMessage: 'agent:sendMessage',
+  interruptAgent: 'agent:interrupt',
+  respondPermission: 'agent:respondPermission',
+  setSessionOptions: 'agent:setSessionOptions',
+  resumeSession: 'agent:resume',
+  continueWithSummary: 'agent:continueWithSummary',
+  startFresh: 'agent:startFresh',
+  cancelQueued: 'agent:cancelQueued',
+  noteChartRun: 'agent:noteChartRun',
+  getUsage: 'agent:getUsage',
+  saveAttachment: 'agent:saveAttachment',
+  openExternal: 'agent:openExternal',
+  /** main -> renderer */
+  agentSync: 'agent:sync',
+  agentSessions: 'agent:sessions'
 } as const
 
 /** One live pty. The renderer cannot choose the executable; main always starts the login shell. */
@@ -127,4 +163,27 @@ export interface WorkshopBridge {
   terminalClose(id: string): Promise<boolean>
   onTerminalData(cb: (ev: TerminalDataEvent) => void): () => void
   onTerminalExit(cb: (ev: TerminalExitEvent) => void): () => void
+  detectAgents(): Promise<AgentDetectResult[]>
+  listSessions(): Promise<SessionList>
+  loadSession(id: string): Promise<SessionFile>
+  createSession(provider?: string): Promise<ChatSession>
+  renameSession(id: string, title: string): Promise<ChatSession>
+  deleteSession(id: string): Promise<{ trashedId: string }>
+  restoreSession(id: string): Promise<ChatSession | null>
+  pinSession(id: string, pinned: boolean): Promise<ChatSession>
+  searchSessions(query: string): Promise<SearchHit[]>
+  sendMessage(req: SendMessageRequest): Promise<void>
+  interruptAgent(sessionId: string): Promise<void>
+  respondPermission(sessionId: string, requestId: string, decision: PermissionDecision): Promise<void>
+  setSessionOptions(sessionId: string, patch: SessionOptionsPatch): Promise<ChatSession>
+  resumeSession(sessionId: string): Promise<void>
+  continueWithSummary(sessionId: string): Promise<void>
+  startFresh(sessionId: string): Promise<void>
+  cancelQueued(sessionId: string, messageId: string): Promise<void>
+  noteChartRun(sessionId: string, note: { ok: boolean; text: string; scriptPath?: string }): Promise<void>
+  getUsage(): Promise<UsageSnapshot>
+  saveAttachment(sessionId: string, dataUrl: string): Promise<{ path: string }>
+  openExternal(url: string): Promise<boolean>
+  onAgentSync(cb: (sync: AgentSync) => void): () => void
+  onAgentSessions(cb: (list: SessionList) => void): () => void
 }

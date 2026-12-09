@@ -1,8 +1,16 @@
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { clampDrawerWidth, clampTerminalHeight } from '../shared/layout'
+import { DEFAULT_ALLOWED_TOOLS, isAfterEdit, isPermissionMode, isViewId } from '../shared/agent'
+import { clampDrawerWidth, clampSidebarWidth, clampTerminalHeight } from '../shared/layout'
 import { DEFAULT_SETTINGS, TIMEFRAMES, type AppSettings } from '../shared/types'
+
+const TOOL_TOKEN = /^[A-Za-z][A-Za-z0-9_-]*(\([^)]{0,80}\))?$/
+
+function sanitizeTools(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_ALLOWED_TOOLS]
+  return raw.filter((t): t is string => typeof t === 'string' && TOOL_TOKEN.test(t) && !/dangerously-skip-permissions/i.test(t))
+}
 
 const PRESETS = ['auto', '30d', '90d', '1y', 'all']
 
@@ -58,6 +66,13 @@ export function sanitize(
   if (typeof raw.terminalOpen === 'boolean') s.terminalOpen = raw.terminalOpen
   if (typeof raw.terminalHeight === 'number') s.terminalHeight = clampTerminalHeight(raw.terminalHeight)
   if (raw.pythonPath === null || typeof raw.pythonPath === 'string') s.pythonPath = raw.pythonPath
+  if (isViewId(raw.activeView)) s.activeView = raw.activeView
+  if (typeof raw.sidebarWidth === 'number') s.sidebarWidth = clampSidebarWidth(raw.sidebarWidth)
+  if (isPermissionMode(raw.agentPermissionMode)) s.agentPermissionMode = raw.agentPermissionMode
+  s.agentAllowedTools = sanitizeTools(raw.agentAllowedTools)
+  if (isAfterEdit(raw.agentAfterEdit)) s.agentAfterEdit = raw.agentAfterEdit
+  if (typeof raw.showTurnCost === 'boolean') s.showTurnCost = raw.showTurnCost
+  if (typeof raw.agentAutoRetry === 'boolean') s.agentAutoRetry = raw.agentAutoRetry
   return s
 }
 

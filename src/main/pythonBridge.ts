@@ -13,6 +13,7 @@ import type {
 } from '../shared/types'
 import { DEFAULT_MAX_BARS } from '../shared/types'
 import type { RawMarketData } from '../shared/ipc'
+import { resolvePython } from './pythonPath'
 
 export interface PythonBridgeOptions {
   repoRoot: string
@@ -48,7 +49,7 @@ export class PythonBridge {
   constructor(private opts: PythonBridgeOptions) {}
 
   private pythonPath(): string {
-    return this.opts.getPythonPath() ?? join(this.opts.repoRoot, '.venv', 'bin', 'python')
+    return resolvePython(this.opts.repoRoot, this.opts.getPythonPath())
   }
 
   private abortSlot(slot: Slot): void {

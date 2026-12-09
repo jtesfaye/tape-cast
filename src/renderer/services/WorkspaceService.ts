@@ -1,4 +1,16 @@
 import type {
+  AgentDetectResult,
+  AgentSync,
+  ChatSession,
+  PermissionDecision,
+  SearchHit,
+  SendMessageRequest,
+  SessionFile,
+  SessionList,
+  SessionOptionsPatch,
+  UsageSnapshot
+} from '@shared/agent'
+import type {
   AppSettings,
   BacktestConfig,
   BacktestResultPayload,
@@ -92,6 +104,30 @@ export interface WorkspaceService {
   /** Progress of the initial cache build (`PROGRESS x/y`). */
   onLoadProgress(cb: (p: LoadProgress) => void): Unsubscribe
   getRuntimeFlags(): Promise<RuntimeFlags>
+  detectAgents(): Promise<AgentDetectResult[]>
+  listSessions(): Promise<SessionList>
+  loadSession(id: string): Promise<SessionFile>
+  createSession(provider?: string): Promise<ChatSession>
+  renameSession(id: string, title: string): Promise<ChatSession>
+  deleteSession(id: string): Promise<{ trashedId: string }>
+  restoreSession(id: string): Promise<ChatSession | null>
+  pinSession(id: string, pinned: boolean): Promise<ChatSession>
+  searchSessions(query: string): Promise<SearchHit[]>
+  sendMessage(req: SendMessageRequest): Promise<void>
+  interruptAgent(sessionId: string): Promise<void>
+  respondPermission(sessionId: string, requestId: string, decision: PermissionDecision): Promise<void>
+  setSessionOptions(sessionId: string, patch: SessionOptionsPatch): Promise<ChatSession>
+  resumeSession(sessionId: string): Promise<void>
+  continueWithSummary(sessionId: string): Promise<void>
+  startFresh(sessionId: string): Promise<void>
+  cancelQueued(sessionId: string, messageId: string): Promise<void>
+  noteChartRun(sessionId: string, note: { ok: boolean; text: string; scriptPath?: string }): Promise<void>
+  getUsage(): Promise<UsageSnapshot>
+  saveAttachment(sessionId: string, dataUrl: string): Promise<{ path: string }>
+  /** http(s) only. Main refuses anything else. */
+  openExternal(url: string): Promise<boolean>
+  onAgentSync(cb: (sync: AgentSync) => void): Unsubscribe
+  onAgentSessions(cb: (list: SessionList) => void): Unsubscribe
   /** Smoke-test hook (WORKSHOP_SMOKE=1); no-op otherwise. `touchScript`: ask main to re-save that smoke script. */
   reportSmoke(
     line: string,
