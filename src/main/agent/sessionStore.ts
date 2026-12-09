@@ -29,7 +29,7 @@ export interface StorePaths {
 }
 
 export function workshopPaths(workspaceRoot: string): StorePaths {
-  const root = join(workspaceRoot, '.workshop')
+  const root = process.env.WORKSHOP_DIR || join(workspaceRoot, '.workshop')
   const sessions = join(root, 'sessions')
   return {
     root,

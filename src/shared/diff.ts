@@ -202,6 +202,20 @@ export function isEditTool(name: string): boolean {
   return name === 'Edit' || name === 'Write' || name === 'MultiEdit'
 }
 
+export function editedScriptPaths(messages: { role: string; blocks?: { type: string; name?: string; input?: unknown }[] }[]): string[] {
+  const out: string[] = []
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !message.blocks) continue
+    for (const block of message.blocks) {
+      if (block.type === 'tool' && block.name && isEditTool(block.name)) {
+        const path = toolPath(block.input)
+        if (isScriptPath(path)) out.push(path!)
+      }
+    }
+  }
+  return out
+}
+
 export function isScriptPath(path: string | null | undefined): boolean {
   if (!path) return false
   const norm = path.replace(/\\/g, '/')

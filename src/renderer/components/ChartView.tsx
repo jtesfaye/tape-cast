@@ -112,6 +112,7 @@ export function ChartView() {
     let generation = 0
     const ro = new ResizeObserver(() => {
       if (!alive) return
+      if (document.querySelector('[data-testid="chart-layer"]')?.getAttribute('data-view-hidden') === '1') return
       const gen = ++generation
       resizeChartPreservingRange(chart, el.clientWidth, el.clientHeight, undefined, () => alive && gen === generation)
     })
@@ -242,5 +243,14 @@ export function ChartView() {
     layersRef.current?.restyle(styleLookup(layerStyles), errored ? ERROR_DIM : 1, btErrored ? ERROR_DIM : 1)
   }, [layerStyles, errored, btErrored])
 
-  return <div ref={host} className="absolute inset-0" />
+  const viewHidden = useAppStore((s) => s.activeView) !== 'chart'
+  useEffect(() => {
+    if (viewHidden) return
+    const el = host.current
+    const chart = chartRef.current
+    if (!el || !chart) return
+    resizeChartPreservingRange(chart, el.clientWidth, el.clientHeight)
+  }, [viewHidden])
+
+  return <div ref={host} className="absolute inset-0" data-testid="chart-host" />
 }

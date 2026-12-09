@@ -9,6 +9,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "agent:live-check": "node scripts/agent-live-check.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run --passWithNoTests",
     "test:py": ".venv/bin/python -m pytest python/tests -q",

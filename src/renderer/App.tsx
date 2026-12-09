@@ -6,6 +6,11 @@ import { handleGlobalShortcut, tradeNavDelta } from './lib/shortcuts'
 import { workspace } from './services'
 import { runSmoke } from './smoke'
 import { TopBar } from './components/TopBar'
+import { SessionSidebar } from './components/chat/SessionSidebar'
+import { ChatPane } from './components/chat/ChatPane'
+import { ChartBridge } from './components/chat/ChartBridge'
+import { contextPreview } from './lib/chatContext'
+import { useChatStore } from './store/useChatStore'
 import { StatusBar } from './components/StatusBar'
 import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
@@ -77,6 +82,7 @@ export function App() {
   const theme = useAppStore((s) => s.theme)
   const drawerOpen = useAppStore((s) => s.drawerOpen)
   const terminalOpen = useAppStore((s) => s.terminalOpen)
+  const activeView = useAppStore((s) => s.activeView)
 
   useEffect(() => {
     document.documentElement.classList.toggle('light', theme === 'light')
@@ -95,6 +101,7 @@ export function App() {
         void useAppStore.getState().init()
         void useScriptStore.getState().init()
         void useBacktestStore.getState().init()
+        void useChatStore.getState().init()
       }
     })()
     return () => {
@@ -106,10 +113,24 @@ export function App() {
   // The app menu has no Reload accelerator; preventDefault is belt and braces.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      const chat = useChatStore.getState()
       handleGlobalShortcut(e, {
+        view: useAppStore.getState().activeView,
         runIndicator: () => useScriptStore.getState().runNow('button'),
         runBacktest: () => void useBacktestStore.getState().run(),
-        toggleTerminal: () => useAppStore.getState().toggleTerminal()
+        toggleTerminal: () => useAppStore.getState().toggleTerminal(),
+        showChat: () => useAppStore.getState().setActiveView('chat'),
+        showChart: () => useAppStore.getState().setActiveView('chart'),
+        cycleView: (dir) => useAppStore.getState().cycleView(dir),
+        newSession: () => {
+          useAppStore.getState().setActiveView('chat')
+          void useChatStore.getState().create()
+        },
+        focusSearch: () => {
+          useAppStore.getState().setActiveView('chat')
+          useChatStore.getState().focusSearch()
+        },
+        sendChat: () => void chat.send(contextPreview(chat.chips, chat.screenshotPath).block)
       })
     }
     // Up/Down in Tab B (Results) step through the trade log; the chart follows the selection
@@ -134,24 +155,40 @@ export function App() {
   return (
     <div className="flex h-full flex-col bg-bg text-fg">
       <TopBar />
-      <div data-testid="workspace" className="flex min-h-0 flex-1 flex-col">
-        <div data-testid="workspace-row" className="flex min-h-0 flex-1">
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <main className="relative min-h-0 flex-1">
-              <ChartView />
-              <Legend />
-              <ChartOverlays />
-            </main>
+      <div data-testid="workspace" className="relative flex min-h-0 flex-1 flex-col">
+        <div className="relative min-h-0 flex-1">
+          <div
+            data-testid="chart-layer"
+            data-view-hidden={activeView === 'chart' ? '0' : '1'}
+            className="flex h-full min-h-0"
+            style={activeView === 'chart' ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
+          >
+            <div data-testid="workspace-row" className="flex min-h-0 flex-1">
+              <div className="relative flex min-w-0 flex-1 flex-col">
+                <main className="relative min-h-0 flex-1">
+                  <ChartView />
+                  <Legend />
+                  <ChartOverlays />
+                </main>
+              </div>
+              {drawerOpen && (
+                <>
+                  <DrawerResizeHandle />
+                  <Drawer />
+                </>
+              )}
+            </div>
           </div>
-          {drawerOpen && (
-            <>
-              <DrawerResizeHandle />
-              <Drawer />
-            </>
+          {activeView === 'chat' && (
+            <div className="absolute inset-0 z-10 flex min-h-0 bg-bg" data-testid="chat-view">
+              <SessionSidebar />
+              <ChatPane />
+            </div>
           )}
         </div>
         {terminalOpen && <TerminalPanel />}
       </div>
+      <ChartBridge />
       <StatusBar />
     </div>
   )

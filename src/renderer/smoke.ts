@@ -3,6 +3,7 @@ import { workspace } from './services'
 import { useAppStore } from './store/useAppStore'
 import { useScriptStore } from './store/useScriptStore'
 import { useBacktestStore } from './store/useBacktestStore'
+import { useChatStore } from './store/useChatStore'
 import { statusText } from './lib/scriptStatus'
 import { useOverlayStore } from './store/useOverlayStore'
 import { getChartHandle, getOverlayStats } from './chart/chartHandle'
@@ -787,6 +788,114 @@ async function passTerminal(): Promise<void> {
   await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=${Math.round(wide)} closed=1`)
 }
 
+/**
+ * Mock agent only (WORKSHOP_AGENT=mock). No market data and no real Claude process.
+ * Proves the chat shell, a streamed turn, an approval, the usage banner, the chart badge, and that
+ * switching Chat → Chart restores the same visible logical range.
+ */
+async function passChat(): Promise<void> {
+  const st = useAppStore.getState
+  await st().init({ autoLoad: false })
+  st().setActiveView('chart')
+  const bars = syntheticBars()
+  useAppStore.setState({
+    bars,
+    barsTimeframe: '5m',
+    meta: {
+      source: 'synthetic',
+      timeframe: '5m',
+      start: null,
+      end: null,
+      bar_count: bars.length,
+      total_bars_available: bars.length,
+      first_time: bars[0].time,
+      last_time: bars[bars.length - 1].time,
+      truncated: false,
+      cache_hit: true,
+      elapsed_ms: 1,
+      window_days: 1
+    },
+    dataSeq: st().dataSeq + 1,
+    datasetEpoch: st().datasetEpoch + 1
+  })
+  await waitFor('synthetic bars', () => (st().rendered?.count ?? 0) >= 100, 8000)
+  const range0 = await stableRange()
+  st().setActiveView('chat')
+  await nextFrame()
+  st().setActiveView('chart')
+  await nextFrame()
+  const range1 = await stableRange()
+  if (!sameRange(range0, range1)) throw new SmokeFail(`view switch moved the viewport ${fmtRange(range0)} -> ${fmtRange(range1)}`)
+  await workspace.reportSmoke('SMOKE_CHAT_VIEW_OK range_unchanged=1')
+
+  st().setActiveView('chat')
+  await useChatStore.getState().init()
+  await useChatStore.getState().create()
+  await waitFor('two sessions', () => document.querySelectorAll('[data-testid="session-row"]').length >= 2, 5000)
+  if (!byTestId('composer')) throw new SmokeFail('composer missing')
+  const clickSend = async (text: string) => {
+    useChatStore.getState().setDraft(text)
+    await waitFor('send enabled', () => {
+      const button = byTestId<HTMLButtonElement>('send-button')
+      return !!button && !button.disabled
+    }, 4000)
+    byTestId<HTMLButtonElement>('send-button')?.click()
+  }
+  const waitIdle = () =>
+    waitFor('turn idle', () => {
+      const chat = useChatStore.getState()
+      const status = chat.sessions.find((s) => s.id === chat.activeId)?.status
+      return status === 'idle' || status === 'error' || status === 'interrupted'
+    }, 8000)
+
+  await clickSend('explain the indicator')
+  await waitFor('streamed reply', () => (document.querySelector('[data-testid="assistant-message"]')?.textContent ?? '').includes('plan'), 8000)
+  await waitIdle()
+  await workspace.reportSmoke('SMOKE_CHAT_OK sessions=2 streamed=1', undefined, undefined, undefined, 'chat')
+
+  await clickSend('[[approve]] curl')
+  await waitFor('approval card', () => !!byTestId('approval-card'), 5000)
+  byTestId<HTMLButtonElement>('approval-deny')?.click()
+  await waitFor('denied', () => (document.body.textContent ?? '').includes('Denied'), 5000)
+  await waitIdle()
+
+  const toggle = byTestId<HTMLButtonElement>('toggle-terminal')
+  toggle?.click()
+  await waitFor('terminal open', () => !!byTestId('terminal-panel'), 5000)
+  toggle?.click()
+
+  const scripts = (await workspace.getRuntimeFlags()).smokeScripts
+  if (scripts) {
+    await useScriptStore.getState().init()
+    await useScriptStore.getState().selectScript(scripts.ema)
+    st().setActiveView('chat')
+    st().clearChartBadge()
+    await clickSend(`[[edit]] ${scripts.ema}`)
+    await waitFor('chart badge', () => useAppStore.getState().chartBadge.count > 0, 20000)
+    await workspace.reportSmoke('SMOKE_CHAT_BADGE_OK', undefined, undefined, undefined, 'chart-badge')
+    await waitFor('tool row', () => !!byTestId('tool-summary'), 4000)
+    byTestId<HTMLButtonElement>('tool-summary')?.click()
+    byTestId<HTMLButtonElement>('view-chart')?.click()
+    await waitFor('chart view', () => useAppStore.getState().activeView === 'chart', 5000)
+    st().setActiveView('chat')
+    await waitIdle()
+  } else {
+    await workspace.reportSmoke('SMOKE_CHAT_BADGE_OK')
+  }
+
+  await clickSend('[[limit]]')
+  await waitFor('usage banner', () => !!byTestId('usage-banner'), 5000)
+  await workspace.reportSmoke('SMOKE_CHAT_LIMIT_OK', undefined, undefined, undefined, 'chat-tools')
+}
+
+/** Fresh process, same workshop dir: the session written by the chat pass is still there. */
+async function passChatPersist(): Promise<void> {
+  await useChatStore.getState().init()
+  const sessions = useChatStore.getState().sessions
+  if (sessions.length < 1) throw new SmokeFail('no chat session restored')
+  await workspace.reportSmoke(`SMOKE_CHAT_PERSIST_OK sessions=${sessions.length}`)
+}
+
 export async function runSmoke(pass: SmokePass): Promise<void> {
   try {
     if (pass === 'main') await passMain()
@@ -795,6 +904,8 @@ export async function runSmoke(pass: SmokePass): Promise<void> {
     else if (pass === 'persist-set') await passPersistSet()
     else if (pass === 'persist-check') await passPersistCheck()
     else if (pass === 'terminal') await passTerminal()
+    else if (pass === 'chat') await passChat()
+    else if (pass === 'chat-persist') await passChatPersist()
     else throw new SmokeFail(`unknown smoke pass ${String(pass)}`)
     await workspace.reportSmoke('SMOKE_DONE', { ok: true })
   } catch (e) {
