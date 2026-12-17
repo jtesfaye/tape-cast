@@ -36,7 +36,9 @@ open=first, high=max, low=min, close=last, volume=sum, empty bins dropped; bar t
 - `15s` is rejected: "source data is 1-minute; 15s unavailable".
 
 Default windows (relative to the dataset's last bar) when `--start` is absent: 1m 30 days, 5m 120 days, 15m 365 days,
-1h/4h/1D full history. `--max-bars` keeps the most recent bars and sets `meta.truncated`.
+1h/4h/1D full history. `--start` and `--end` are inclusive UTC epoch seconds (or ISO, naive = UTC). The app's Custom
+date picker converts CME trade dates in America/Chicago into those epochs before calling `load`. `--max-bars` keeps
+the most recent bars and sets `meta.truncated`.
 
 ### Generic `.parquet` / `.csv`
 Needs a time column (`time|timestamp|datetime|date|ts_event|ts`, or a datetime index) + open/high/low/close

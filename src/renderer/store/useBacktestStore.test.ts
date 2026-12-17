@@ -113,8 +113,26 @@ describe('init / run', () => {
     expect(s.status.kind).toBe('done')
     expect(s.result?.trades).toHaveLength(1)
     expect(s.lastConfig?.timeframe).toBe('15m')
+    expect(s.lastCustomRange).toBeNull()
     expect(useAppStore.getState().drawerTab).toBe('results')
     expect(useAppStore.getState().drawerOpen).toBe(true)
+  })
+
+  it('a custom chart window is recorded so Results can show those dates', async () => {
+    await ready()
+    useAppStore.setState({
+      rangePreset: 'custom',
+      customRange: { start: '2024-01-08', end: '2024-01-12' },
+      meta: { ...loadMeta, truncated: true }
+    })
+    ws.runBacktestConfig.mockResolvedValue(payload(null, [trade('T-001')]))
+    await useBacktestStore.getState().run()
+    expect(useBacktestStore.getState().lastCustomRange).toEqual({
+      start: '2024-01-08',
+      end: '2024-01-12',
+      truncated: true
+    })
+    expect(ws.runBacktestConfig).toHaveBeenCalledWith(expect.objectContaining({ start: 1000, end: 2000 }))
   })
 
   it('a strategy error (meta.error) becomes an error status and keeps the previous result', async () => {

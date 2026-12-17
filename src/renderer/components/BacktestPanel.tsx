@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { formatBacktestDataLine } from '@shared/customRange'
 import type { BacktestResultPayload, ScriptEntry } from '@shared/types'
 import { workspace } from '../services'
 import { useAppStore } from '../store/useAppStore'
@@ -62,6 +63,7 @@ function RunInfo({ r }: { r: BacktestResultPayload }) {
   const commission = num('commission_per_contract_round_turn')
   const slip = num('slippage_ticks_per_side')
   const tick = num('tick_size')
+  const customRange = useBacktestStore((s) => s.lastCustomRange)
   const ms = r.meta?.run_ms
   const total = r.meta?.total_ms
   const row = (k: string, v: React.ReactNode) => (
@@ -73,7 +75,16 @@ function RunInfo({ r }: { r: BacktestResultPayload }) {
   return (
     <div className="shrink-0 px-3 pb-1 pt-2 text-[10px] leading-[1.55]" data-testid="backtest-info">
       {row('Strategy', `${r.meta?.script_name ?? strategyPath?.split('/').pop() ?? ''}${params.length ? ' · ' + params.map(([k, v]) => `${k}=${String(v)}`).join(' ') : ''}`)}
-      {row('Data', `${tf} · ${formatStamp(r.summary.start_time ?? cfg?.start ?? null, tf)} → ${formatStamp(r.summary.end_time ?? cfg?.end ?? null, tf)} · ${(r.meta?.bar_count ?? r.summary.bars ?? 0).toLocaleString()} bars`)}
+      {row(
+        'Data',
+        formatBacktestDataLine({
+          timeframe: tf,
+          custom: customRange,
+          startText: formatStamp(r.summary.start_time ?? cfg?.start ?? null, tf),
+          endText: formatStamp(r.summary.end_time ?? cfg?.end ?? null, tf),
+          bars: r.meta?.bar_count ?? r.summary.bars ?? 0
+        })
+      )}
       {row('Costs', `${contracts ?? 1} ct · ${commission !== null ? `$${commission.toFixed(2)} RT` : ''} · ${slip !== null ? `${slip} tick${slip === 1 ? '' : 's'}${tick ? ` (${(slip * tick).toFixed(2)} pt)` : ''}/side` : ''}`)}
       {row('Runtime', ms !== undefined ? `${Math.round(ms)} ms run${total !== undefined ? ` · ${Math.round(total)} ms total` : ''}` : '—')}
     </div>

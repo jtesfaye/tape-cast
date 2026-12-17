@@ -10,6 +10,7 @@ import {
   type Timeframe,
   type Unsubscribe
 } from '@shared/types'
+import type { AppliedCustomRange } from '@shared/customRange'
 import { workspace } from '../services'
 import { WorkspaceError } from '../services/WorkspaceService'
 import { jumpToTrade } from '../chart/jumpToTrade'
@@ -44,6 +45,8 @@ interface BacktestState {
   result: BacktestResultPayload | null
   /** the config the last successful result came from (timeframe / window shown in the run info) */
   lastConfig: BacktestConfig | null
+  /** Chicago trade dates of the last successful run, when that run used a custom range */
+  lastCustomRange: AppliedCustomRange | null
   /** monotonic id of the last started run; stale responses are dropped */
   runSeq: number
   /** bumps when the strategy file changes on disk: the source viewer re-reads */
@@ -191,9 +194,18 @@ export const useBacktestStore = create<BacktestState>((set, get) => {
         return
       }
       const selected = get().selectedId
+      const lastCustomRange: AppliedCustomRange | null =
+        app.rangePreset === 'custom' && app.customRange
+          ? {
+              start: app.customRange.start,
+              end: app.customRange.end,
+              truncated: Boolean(app.meta?.truncated)
+            }
+          : null
       set({
         result: payload,
         lastConfig: config,
+        lastCustomRange,
         status: { kind: 'done', ms: Date.now() - startedAt },
         selectedId: selected && payload.trades.some((t) => t.id === selected) ? selected : null
       })
@@ -237,6 +249,7 @@ export const useBacktestStore = create<BacktestState>((set, get) => {
     status: { kind: 'idle' },
     result: null,
     lastConfig: null,
+    lastCustomRange: null,
     runSeq: 0,
     strategyRevision: 0,
     subTab: 'results',
@@ -299,6 +312,7 @@ export const useBacktestStore = create<BacktestState>((set, get) => {
         paramsSchema: [],
         result: null,
         lastConfig: null,
+        lastCustomRange: null,
         selectedId: null,
         status: { kind: 'idle' },
         runSeq: s.runSeq + 1, // a result still in flight for the old strategy is dropped

@@ -7,6 +7,7 @@ export function StatusBar() {
   const meta = useAppStore((s) => s.meta)
   const loading = useAppStore((s) => s.loading)
   const tf = useAppStore((s) => s.barsTimeframe)
+  const rangeNotice = useAppStore((s) => s.rangeNotice)
 
   return (
     <footer className="flex h-6 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border bg-panel px-3 text-[11px] text-muted">
@@ -21,7 +22,10 @@ export function StatusBar() {
           </span>
           <span className="hidden shrink-0 xl:inline">window {meta.window_days.toLocaleString()} d</span>
           {meta.truncated && (
-            <span className="shrink-0 text-amber-500" title={`capped at the most recent ${DEFAULT_MAX_BARS.toLocaleString()} bars`}>
+            <span
+              className="shrink-0 text-amber-500"
+              title={rangeNotice ?? `capped at the most recent ${DEFAULT_MAX_BARS.toLocaleString()} bars`}
+            >
               capped<span className="hidden xl:inline"> at the most recent {DEFAULT_MAX_BARS.toLocaleString()} bars</span>
             </span>
           )}
