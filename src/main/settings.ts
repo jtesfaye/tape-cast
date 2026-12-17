@@ -3,7 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_ALLOWED_TOOLS, isAfterEdit, isPermissionMode, isViewId } from '../shared/agent'
 import { clampDrawerWidth, clampSidebarWidth, clampTerminalHeight } from '../shared/layout'
-import { DEFAULT_SETTINGS, TIMEFRAMES, type AppSettings } from '../shared/types'
+import { customRangeSyntaxError } from '../shared/customRange'
+import { DEFAULT_SETTINGS, TIMEFRAMES, type AppSettings, type CustomRange } from '../shared/types'
 
 const TOOL_TOKEN = /^[A-Za-z][A-Za-z0-9_-]*(\([^)]{0,80}\))?$/
 
@@ -12,7 +13,17 @@ function sanitizeTools(raw: unknown): string[] {
   return raw.filter((t): t is string => typeof t === 'string' && TOOL_TOKEN.test(t) && !/dangerously-skip-permissions/i.test(t))
 }
 
-const PRESETS = ['auto', '30d', '90d', '1y', 'all']
+const PRESETS = ['auto', '30d', '90d', '1y', 'all', 'custom']
+
+function sanitizeCustomRange(raw: unknown): CustomRange | null {
+  if (!raw || typeof raw !== 'object') return null
+  const start = (raw as { start?: unknown }).start
+  const end = (raw as { end?: unknown }).end
+  if (typeof start !== 'string' || typeof end !== 'string') return null
+  const range = { start: start.trim(), end: end.trim() }
+  if (customRangeSyntaxError(range)) return null
+  return range
+}
 
 function file(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -59,7 +70,9 @@ export function sanitize(
   if (raw.theme === 'dark' || raw.theme === 'light') s.theme = raw.theme
   if (typeof raw.datasetPath === 'string' && raw.datasetPath) s.datasetPath = raw.datasetPath
   if (raw.timeframe && TIMEFRAMES.includes(raw.timeframe) && raw.timeframe !== '15s') s.timeframe = raw.timeframe
+  s.customRange = sanitizeCustomRange(raw.customRange)
   if (raw.rangePreset && PRESETS.includes(raw.rangePreset)) s.rangePreset = raw.rangePreset
+  if (s.rangePreset === 'custom' && !s.customRange) s.rangePreset = DEFAULT_SETTINGS.rangePreset
   if (typeof raw.autoReload === 'boolean') s.autoReload = raw.autoReload
   if (typeof raw.drawerOpen === 'boolean') s.drawerOpen = raw.drawerOpen
   if (typeof raw.drawerWidth === 'number') s.drawerWidth = clampDrawerWidth(raw.drawerWidth)

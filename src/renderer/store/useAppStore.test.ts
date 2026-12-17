@@ -159,6 +159,98 @@ describe('useAppStore', () => {
     expect(ws.setSettings).toHaveBeenCalledWith({ rangePreset: 'all' })
   })
 
+  it('custom range loads that Chicago session window, persists it, and a preset drops the end bound', async () => {
+    await useAppStore.getState().init({ autoLoad: false })
+    const err = await useAppStore.getState().setCustomRange({ start: '2024-01-08', end: '2024-01-10' })
+    expect(err).toBeNull()
+    const open = Date.parse('2024-01-07T23:00:00Z') / 1000
+    const close = Date.parse('2024-01-10T22:00:00Z') / 1000
+    expect(ws.loadMarketData).toHaveBeenLastCalledWith(DEFAULT_DATASET_PATH, '5m', {
+      start: open,
+      end: close,
+      maxBars: 300_000
+    })
+    expect(ws.setSettings).toHaveBeenCalledWith({
+      rangePreset: 'custom',
+      customRange: { start: '2024-01-08', end: '2024-01-10' }
+    })
+    expect(useAppStore.getState().rangePreset).toBe('custom')
+
+    await useAppStore.getState().setTimeframe('1h')
+    expect(ws.loadMarketData).toHaveBeenLastCalledWith(DEFAULT_DATASET_PATH, '1h', {
+      start: open,
+      end: close,
+      maxBars: 300_000
+    })
+
+    await useAppStore.getState().setRangePreset('30d')
+    expect(ws.loadMarketData).toHaveBeenLastCalledWith(DEFAULT_DATASET_PATH, '1h', {
+      start: LAST - 30 * 86400,
+      maxBars: 300_000
+    })
+    expect(useAppStore.getState().customRange).toEqual({ start: '2024-01-08', end: '2024-01-10' })
+    expect(useAppStore.getState().rangePreset).toBe('30d')
+    await useAppStore.getState().setRangePreset('custom')
+    expect(ws.loadMarketData).toHaveBeenLastCalledWith(DEFAULT_DATASET_PATH, '1h', {
+      start: open,
+      end: close,
+      maxBars: 300_000
+    })
+  })
+
+  it('blocks an empty range, an end before the start, and dates outside the dataset', async () => {
+    await useAppStore.getState().init({ autoLoad: false })
+    expect(await useAppStore.getState().setCustomRange({ start: '', end: '2024-01-08' })).toMatch(/start date and an end date/)
+    expect(await useAppStore.getState().setCustomRange({ start: '2024-02-10', end: '2024-02-01' })).toMatch(/on or after/)
+    expect(await useAppStore.getState().setCustomRange({ start: '1999-01-04', end: '1999-01-08' })).toMatch(/between/)
+    expect(ws.loadMarketData).not.toHaveBeenCalled()
+    expect(useAppStore.getState().rangePreset).toBe('auto')
+    expect(ws.setSettings).not.toHaveBeenCalled()
+  })
+
+  it('restores a saved custom range on launch', async () => {
+    ws.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      rangePreset: 'custom',
+      customRange: { start: '2024-01-08', end: '2024-01-08' }
+    })
+    await useAppStore.getState().init()
+    expect(useAppStore.getState().customRange).toEqual({ start: '2024-01-08', end: '2024-01-08' })
+    expect(ws.loadMarketData).toHaveBeenCalledWith(DEFAULT_DATASET_PATH, '5m', {
+      start: Date.parse('2024-01-07T23:00:00Z') / 1000,
+      end: Date.parse('2024-01-08T22:00:00Z') / 1000,
+      maxBars: 300_000
+    })
+  })
+
+  it('a saved custom range outside this dataset falls back to Auto and says why', async () => {
+    ws.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      rangePreset: 'custom',
+      customRange: { start: '1999-01-04', end: '1999-01-08' }
+    })
+    await useAppStore.getState().init()
+    const s = useAppStore.getState()
+    expect(s.rangePreset).toBe('auto')
+    expect(s.rangeError).toMatch(/between/)
+    expect(s.customRange).toEqual({ start: '1999-01-04', end: '1999-01-08' })
+    expect(ws.loadMarketData).toHaveBeenCalledWith(DEFAULT_DATASET_PATH, '5m', { start: undefined, maxBars: 300_000 })
+    expect(ws.setSettings).toHaveBeenCalledWith({ rangePreset: 'auto' })
+  })
+
+  it('says so when the custom window is cut to the most recent max bars', async () => {
+    await useAppStore.getState().init({ autoLoad: false })
+    ws.loadMarketData.mockImplementation(async (_s: string, tf: string) => ({
+      meta: { ...meta(tf), truncated: true },
+      bars
+    }))
+    await useAppStore.getState().setCustomRange({ start: '2024-01-08', end: '2024-01-10' })
+    const notice = useAppStore.getState().rangeNotice
+    expect(notice).toMatch(/300[,.]?000/)
+    expect(notice).toContain('2024-01-08')
+    expect(useAppStore.getState().rangePreset).toBe('custom')
+  })
+
   it('openDataset persists the path, refetches info and bumps the dataset epoch', async () => {
     await useAppStore.getState().init({ autoLoad: false })
     const before = useAppStore.getState().datasetEpoch

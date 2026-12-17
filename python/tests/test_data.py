@@ -104,6 +104,36 @@ def test_csv_loader_formats(tmp_path):
         assert df["volume"].tolist() == [0, 0]
 
 
+def test_load_start_end_inclusive_and_max_bars_truncation(tmp_path):
+    """`load` filters on inclusive epoch seconds and, past max_bars, keeps the newest bars.
+
+    The chart's custom range converts America/Chicago CME session dates into these epochs.
+    """
+    p = tmp_path / "win.csv"
+    t0 = 1_700_000_000 - (1_700_000_000 % 60)  # minute-aligned, so 1m resample keeps each bar
+    n = 8
+    times = [t0 + i * 60 for i in range(n)]
+    pd.DataFrame({
+        "time": times,
+        "open": [10.0] * n,
+        "high": [11.0] * n,
+        "low": [9.0] * n,
+        "close": [10.5] * n,
+        "volume": [1] * n,
+    }).to_csv(p, index=False)
+    ds = Dataset(p)
+    start, end = times[1], times[5]
+    bars, meta = ds.load("1m", start=start, end=end, max_bars=100)
+    assert bars["time"].tolist() == times[1:6]
+    assert (meta["start"], meta["end"], meta["truncated"], meta["bar_count"]) == (start, end, False, 5)
+    capped, cap_meta = ds.load("1m", start=start, end=end, max_bars=2)
+    assert cap_meta["truncated"] is True and cap_meta["bar_count"] == 2
+    assert capped["time"].tolist() == times[4:6]
+    assert (cap_meta["first_time"], cap_meta["last_time"]) == (times[4], times[5])
+    empty, empty_meta = ds.load("1m", start=times[5], end=times[1], max_bars=100)
+    assert len(empty) == 0 and empty_meta["bar_count"] == 0 and empty_meta["truncated"] is False
+
+
 def test_csv_cli_roundtrip(tmp_path):
     p = tmp_path / "x.csv"
     t = pd.date_range("2024-03-01 10:00", periods=10, freq="1min", tz="UTC")

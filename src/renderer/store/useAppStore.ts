@@ -10,9 +10,17 @@ import {
   TERMINAL_DEFAULT_HEIGHT
 } from '@shared/layout'
 import {
+  customRangeBoundsError,
+  customRangeSyntaxError,
+  resolveLoadWindow,
+  truncationNotice,
+  validateCustomRange
+} from '@shared/customRange'
+import {
   DEFAULT_MAX_BARS,
   DEFAULT_SETTINGS,
   type AppSettings,
+  type CustomRange,
   type DatasetInfo,
   type LoadMeta,
   type LoadProgress,
@@ -26,12 +34,6 @@ import { workspace } from '../services'
 import { WorkspaceError } from '../services/WorkspaceService'
 
 export type DrawerTab = 'script' | 'results'
-
-const PRESET_DAYS: Record<Exclude<RangePreset, 'auto' | 'all'>, number> = {
-  '30d': 30,
-  '90d': 90,
-  '1y': 365
-}
 
 /** What the chart reports after it has actually put bars on screen. */
 export interface RenderedInfo {
@@ -48,6 +50,11 @@ interface AppState {
   datasetPath: string
   timeframe: Timeframe
   rangePreset: RangePreset
+  customRange: CustomRange | null
+  /** Shown in the custom-range picker. A bad range the user just tried, or a saved range this dataset cannot cover. */
+  rangeError: string | null
+  /** Set when a custom window was longer than the bar cap and the chart kept the most recent bars. */
+  rangeNotice: string | null
   drawerOpen: boolean
   drawerWidth: number
   terminalOpen: boolean
@@ -83,6 +90,8 @@ interface AppState {
   pickAndOpen: (kind: 'file' | 'folder') => Promise<void>
   setTimeframe: (tf: Timeframe) => Promise<void>
   setRangePreset: (p: RangePreset) => Promise<void>
+  /** Apply a custom Chicago session range. Returns an error message and leaves the chart alone when the dates are invalid. */
+  setCustomRange: (range: CustomRange) => Promise<string | null>
   toggleTheme: () => void
   toggleDrawer: () => void
   /** `persistChange` writes settings.json. Drag updates skip it until pointer-up. */
@@ -124,7 +133,7 @@ export const useAppStore = create<AppState>((set, get) => {
   /** Load bars for the current dataset/timeframe/preset. */
   async function load(newDataset: boolean): Promise<void> {
     const seq = ++reqSeq
-    const { datasetPath, timeframe, rangePreset } = get()
+    const { datasetPath, timeframe } = get()
     set({ loading: true, error: null, progress: null })
     try {
       let info = get().datasetInfo
@@ -133,13 +142,30 @@ export const useAppStore = create<AppState>((set, get) => {
         if (seq !== reqSeq) return
         set({ datasetInfo: info })
       }
-      let start: number | undefined
-      if (rangePreset === 'all') start = 0
-      else if (rangePreset !== 'auto' && info.last_time !== null) {
-        start = info.last_time - PRESET_DAYS[rangePreset] * 86400
+      let { rangePreset, customRange } = get()
+      let rangeError: string | null = null
+      if (rangePreset === 'custom') {
+        const problem = validateCustomRange(customRange, info)
+        if (problem) {
+          if (seq !== reqSeq) return
+          rangeError = problem
+          rangePreset = 'auto'
+          set({ rangePreset: 'auto', rangeError })
+          persist({ rangePreset: 'auto' })
+        }
       }
-      const data = await workspace.loadMarketData(datasetPath, timeframe, { start, maxBars: DEFAULT_MAX_BARS })
+      const span = resolveLoadWindow(rangePreset, rangePreset === 'custom' ? customRange : null, info)
+      const data = await workspace.loadMarketData(datasetPath, timeframe, {
+        start: span.start,
+        ...(span.end !== undefined ? { end: span.end } : {}),
+        maxBars: DEFAULT_MAX_BARS
+      })
       if (seq !== reqSeq) return
+      const applied = get().customRange
+      const rangeNotice =
+        data.meta.truncated && get().rangePreset === 'custom' && applied
+          ? truncationNotice(applied.start)
+          : null
       set((s) => ({
         bars: data.bars,
         meta: data.meta,
@@ -147,7 +173,9 @@ export const useAppStore = create<AppState>((set, get) => {
         dataSeq: s.dataSeq + 1,
         datasetEpoch: newDataset ? s.datasetEpoch + 1 : s.datasetEpoch,
         loading: false,
-        progress: null
+        progress: null,
+        rangeNotice,
+        rangeError
       }))
     } catch (e) {
       if (seq !== reqSeq) return
@@ -163,6 +191,9 @@ export const useAppStore = create<AppState>((set, get) => {
     datasetPath: DEFAULT_SETTINGS.datasetPath,
     timeframe: DEFAULT_SETTINGS.timeframe,
     rangePreset: DEFAULT_SETTINGS.rangePreset,
+    customRange: DEFAULT_SETTINGS.customRange,
+    rangeError: null,
+    rangeNotice: null,
     drawerOpen: DEFAULT_SETTINGS.drawerOpen,
     drawerWidth: DEFAULT_SETTINGS.drawerWidth,
     terminalOpen: DEFAULT_SETTINGS.terminalOpen,
@@ -200,6 +231,7 @@ export const useAppStore = create<AppState>((set, get) => {
         datasetPath: s.datasetPath,
         timeframe: s.timeframe,
         rangePreset: s.rangePreset,
+        customRange: s.customRange,
         drawerOpen: s.drawerOpen,
         drawerWidth: clampDrawerWidth(s.drawerWidth),
         terminalOpen: Boolean(s.terminalOpen),
@@ -234,9 +266,45 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setRangePreset: async (p) => {
-      set({ rangePreset: p })
+      if (p === 'custom') {
+        const range = get().customRange
+        if (range) await get().setCustomRange(range)
+        return
+      }
+      set({ rangePreset: p, rangeError: null })
       persist({ rangePreset: p })
       await load(false)
+    },
+
+    setCustomRange: async (range) => {
+      const datasetPath = get().datasetPath
+      const cleaned: CustomRange = { start: range.start.trim(), end: range.end.trim() }
+      const syntax = customRangeSyntaxError(cleaned)
+      if (syntax) {
+        set({ rangeError: syntax })
+        return syntax
+      }
+      let info = get().datasetInfo
+      if (!info || info.source !== datasetPath) {
+        try {
+          info = await workspace.getDatasetInfo(datasetPath)
+        } catch (e) {
+          const message = toErrorInfo(e).message
+          set({ rangeError: message })
+          return message
+        }
+        if (get().datasetPath !== datasetPath) return 'The dataset changed. Choose the range again.'
+        set({ datasetInfo: info })
+      }
+      const bounds = customRangeBoundsError(cleaned, info)
+      if (bounds) {
+        set({ rangeError: bounds })
+        return bounds
+      }
+      set({ rangePreset: 'custom', customRange: cleaned, rangeError: null })
+      persist({ rangePreset: 'custom', customRange: cleaned })
+      await load(false)
+      return get().rangeError
     },
 
     toggleTheme: () => {

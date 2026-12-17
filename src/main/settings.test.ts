@@ -70,4 +70,24 @@ describe('sanitize (backtest settings)', () => {
     expect(custom.agentAllowedTools).toEqual(['Bash(git:*)', 'Edit'])
     expect(sanitize({ activeView: 'lab' as never }).activeView).toBe('chat')
   })
+
+  it('keeps a custom date range and drops one that cannot be a range', () => {
+    const ok = sanitize({ rangePreset: 'custom', customRange: { start: '2024-01-08', end: '2024-03-01' } })
+    expect(ok.rangePreset).toBe('custom')
+    expect(ok.customRange).toEqual({ start: '2024-01-08', end: '2024-03-01' })
+    expect(sanitize({ rangePreset: '30d', customRange: { start: '2024-01-08', end: '2024-01-10' } }).customRange).toEqual({
+      start: '2024-01-08',
+      end: '2024-01-10'
+    })
+    const reversed = sanitize({ rangePreset: 'custom', customRange: { start: '2024-03-01', end: '2024-01-08' } })
+    expect(reversed.rangePreset).toBe('auto')
+    expect(reversed.customRange).toBeNull()
+    expect(sanitize({ rangePreset: 'custom' }).rangePreset).toBe('auto')
+    expect(sanitize({ rangePreset: 'nope' as never }).rangePreset).toBe('auto')
+    expect(sanitize({ customRange: { start: '2024-02-31', end: '2024-03-01' } }).customRange).toBeNull()
+    expect(sanitize({ customRange: { start: ' 2024-01-08 ', end: '2024-01-10' } }).customRange).toEqual({
+      start: '2024-01-08',
+      end: '2024-01-10'
+    })
+  })
 })

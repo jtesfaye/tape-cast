@@ -273,8 +273,20 @@ export interface ScriptEntry {
 }
 
 export type ThemeName = 'dark' | 'light'
-/** 'auto' = the loader's default window for the timeframe. */
-export type RangePreset = 'auto' | '30d' | '90d' | '1y' | 'all'
+/**
+ * 'auto' = the loader's default window for the timeframe.
+ * 'custom' = the CME session dates in `customRange` (America/Chicago).
+ */
+export type RangePreset = 'auto' | '30d' | '90d' | '1y' | 'all' | 'custom'
+
+/**
+ * Inclusive CME trade dates (`YYYY-MM-DD`) in America/Chicago.
+ * Each date is the session from 17:00 Chicago the previous evening through 16:00 Chicago.
+ */
+export interface CustomRange {
+  start: string
+  end: string
+}
 
 export const DEFAULT_DATASET_PATH =
   '/Volumes/My Passport/HistoricalData/NQ-5-Year_data-per-day/GLBX-20261202-SXPDMNKRXE'
@@ -286,6 +298,8 @@ export interface AppSettings {
   datasetPath: string
   timeframe: Timeframe
   rangePreset: RangePreset
+  /** Last applied custom range. Kept when a preset is selected so Custom can be reopened. */
+  customRange: CustomRange | null
   autoReload: boolean
   drawerOpen: boolean
   /** Python interpreter; null = the repo venv (bin/python or Scripts/python.exe). */
@@ -336,6 +350,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   datasetPath: DEFAULT_DATASET_PATH,
   timeframe: '5m',
   rangePreset: 'auto',
+  customRange: null,
   autoReload: true,
   drawerOpen: true,
   pythonPath: null,

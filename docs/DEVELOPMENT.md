@@ -153,14 +153,19 @@ Details live in `python/README.md`; the essentials:
   start; ≤1h bins are clock-aligned UTC.
 - **Timeframes** 1m, 5m, 15m, 1h, 4h, 1D. `15s` is disabled: the source is 1-minute.
 - **Default load windows** (relative to the dataset's last bar): 1m = 30 days, 5m = 120 days, 15m = 365 days,
-  1h/4h/1D = full history. Range presets 30D/90D/1Y/All override; everything is capped at 300,000 most-recent bars
-  (the status bar says so).
+  1h/4h/1D = full history. Range presets 30D/90D/1Y/All override. **Custom** is an inclusive start and end date:
+  CME trade dates in America/Chicago (the session from 17:00 Chicago the previous evening through 16:00 Chicago
+  on that date — the same session the 4h/1D bars use). The loader still receives inclusive UTC epoch seconds
+  (`start`/`end`); the picker does the conversion. Dates outside the dataset, an empty range, or an end before
+  the start are rejected. The choice and the last custom dates are stored in settings (`rangePreset`,
+  `customRange`) and a preset still works afterwards. Everything is capped at 300,000 most-recent bars
+  (the status bar says so; a custom window that is cut also says which start date was lost).
 - **Cache.** `./cache/` in the repo (gitignored; override with `WORKSHOP_CACHE_DIR`): per-day parquet files
   (keyed by file name+size+mtime), `continuous_1m.parquet`, `resampled/<tf>.parquet`, `index.json` under
   `cache/databento/<hash of source path>/`. The first build of ~1,557 days takes ~6 minutes (8 worker processes; USB
   drive); later loads take ~0.5–1 s. It is incremental — new/changed daily files are re-read. **To clear it, delete
   the directory:** `rm -rf cache` (it is rebuilt on next load). The source drive is never written to.
-- **Settings** (theme, last dataset, timeframe, range preset, drawer open/width, terminal open/height) are stored by the main process in
+- **Settings** (theme, last dataset, timeframe, range preset, custom start/end dates, drawer open/width, terminal open/height) are stored by the main process in
   `<userData>/settings.json`, not localStorage.
 
 ## Using indicators (Phase 2)
@@ -331,7 +336,8 @@ Strategies live in `strategies/*.py` and run on [Backtesting.py](https://kernc.g
    (`settings.activeStrategyPath`, `settings.strategyParams`). The params panel is generated from the strategy's `PARAMS`
    exactly like the indicator one; editing a value re-runs (debounced) when **Auto-Reload** is on.
 2. **Run.** **Run Backtest** (top bar or the drawer) or **Cmd/Ctrl+Enter**. It runs on exactly the bars on the chart
-   (same timeframe / window) through the persistent worker. The status pill reads `Idle`, `Running…`, `Done 195ms` or
+   (same timeframe / window, including a custom start and end date) through the persistent worker. The run-info
+   row shows those Chicago dates when the window was custom. The status pill reads `Idle`, `Running…`, `Done 195ms` or
    `Error`. Tab B opens by itself after a manual run. The chart viewport never moves (no `fitContent`, same viewport
    preservation as indicators).
 3. **Inspect.**

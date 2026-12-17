@@ -12,6 +12,7 @@ import { useChatStore } from '../store/useChatStore'
 import { useScriptStore } from '../store/useScriptStore'
 import { useBacktestStore } from '../store/useBacktestStore'
 import { datasetLabel } from '../lib/format'
+import { CustomRangePicker } from './CustomRangePicker'
 import { statusDotClass, statusText } from '../lib/scriptStatus'
 import { backtestDotClass, backtestStatusText } from '../lib/backtestStatus'
 
@@ -263,6 +264,7 @@ export function TopBar() {
             {p.label}
           </button>
         ))}
+        <CustomRangePicker />
       </div>
 
       <div className="min-w-0 flex-1" />
