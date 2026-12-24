@@ -79,6 +79,9 @@ export function sanitize(
   if (typeof raw.terminalOpen === 'boolean') s.terminalOpen = raw.terminalOpen
   if (typeof raw.terminalHeight === 'number') s.terminalHeight = clampTerminalHeight(raw.terminalHeight)
   if (raw.pythonPath === null || typeof raw.pythonPath === 'string') s.pythonPath = raw.pythonPath
+  if (raw.tradeEmbedPythonPath === null || typeof raw.tradeEmbedPythonPath === 'string') {
+    s.tradeEmbedPythonPath = raw.tradeEmbedPythonPath
+  }
   if (isViewId(raw.activeView)) s.activeView = raw.activeView
   if (typeof raw.sidebarWidth === 'number') s.sidebarWidth = clampSidebarWidth(raw.sidebarWidth)
   if (isPermissionMode(raw.agentPermissionMode)) s.agentPermissionMode = raw.agentPermissionMode

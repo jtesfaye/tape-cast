@@ -92,6 +92,27 @@ export class ElectronWorkspaceService implements WorkspaceService {
   runBacktestConfig: WorkspaceService['runBacktestConfig'] = async (config) =>
     unwrap(await this.bridge.runBacktest({ config }))
 
+  tradeEmbedConvert: WorkspaceService['tradeEmbedConvert'] = async (backtest, options) =>
+    unwrap(await this.bridge.tradeEmbedConvert(backtest, options))
+  tradeEmbedCancelConvert: WorkspaceService['tradeEmbedCancelConvert'] = async () => this.bridge.tradeEmbedCancelConvert()
+  tradeEmbedListRuns: WorkspaceService['tradeEmbedListRuns'] = async () => this.bridge.tradeEmbedListRuns()
+  tradeEmbedOpenRun: WorkspaceService['tradeEmbedOpenRun'] = async (runId) =>
+    unwrap(await this.bridge.tradeEmbedOpenRun(runId))
+  tradeEmbedCloseRun: WorkspaceService['tradeEmbedCloseRun'] = async () => this.bridge.tradeEmbedCloseRun()
+  tradeEmbedPing: WorkspaceService['tradeEmbedPing'] = async () => unwrap(await this.bridge.tradeEmbedPing())
+  tradeEmbedReport: WorkspaceService['tradeEmbedReport'] = async () => unwrap(await this.bridge.tradeEmbedReport())
+  tradeEmbedProjection: WorkspaceService['tradeEmbedProjection'] = async (query) =>
+    unwrap(await this.bridge.tradeEmbedProjection(query))
+  tradeEmbedNeighbors: WorkspaceService['tradeEmbedNeighbors'] = async (query) =>
+    unwrap(await this.bridge.tradeEmbedNeighbors(query))
+  tradeEmbedDivergentPairs: WorkspaceService['tradeEmbedDivergentPairs'] = async (query) =>
+    unwrap(await this.bridge.tradeEmbedDivergentPairs(query))
+  tradeEmbedWindows: WorkspaceService['tradeEmbedWindows'] = async (query) =>
+    unwrap(await this.bridge.tradeEmbedWindows(query))
+  tradeEmbedPythonStatus: WorkspaceService['tradeEmbedPythonStatus'] = async () => this.bridge.tradeEmbedPythonStatus()
+  pickTradeEmbedPython: WorkspaceService['pickTradeEmbedPython'] = async () => this.bridge.pickTradeEmbedPython()
+  onTradeEmbedProgress: WorkspaceService['onTradeEmbedProgress'] = (cb) => this.bridge.onTradeEmbedProgress(cb)
+
   detectAgents: WorkspaceService['detectAgents'] = async () => this.bridge.detectAgents()
   listSessions: WorkspaceService['listSessions'] = async () => this.bridge.listSessions()
   loadSession: WorkspaceService['loadSession'] = async (id) => this.bridge.loadSession(id)

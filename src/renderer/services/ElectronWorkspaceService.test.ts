@@ -306,6 +306,30 @@ describe('ElectronWorkspaceService', () => {
     await expect(svc.openTerminal(80, 24)).rejects.toMatchObject({ code: 'SPAWN_FAILED', message: 'no pty' })
   })
 
+  it('trade embed convert / worker calls go through the bridge', async () => {
+    const run = { id: 'run-1', dir: '/r', createdAt: 1, tradeCount: 2, strategy: 'ema', timeframe: '5m', label: 'run-1' }
+    const tradeEmbedConvert = vi.fn().mockResolvedValue({ ok: true, data: run })
+    const tradeEmbedReport = vi.fn().mockResolvedValue({ ok: true, data: { meta: { run_id: 'run-1' } } })
+    const off = vi.fn()
+    setBridge(
+      makeBridge({
+        tradeEmbedConvert,
+        tradeEmbedReport,
+        tradeEmbedListRuns: vi.fn().mockResolvedValue([run]),
+        onTradeEmbedProgress: vi.fn().mockReturnValue(off),
+        tradeEmbedPythonStatus: vi.fn().mockResolvedValue({ path: '/te/python', configured: true, exists: true })
+      })
+    )
+    const svc = new ElectronWorkspaceService()
+    const bt = { summary: {}, equity_curve: [], trades: [] }
+    expect(await svc.tradeEmbedConvert(bt as never, { timeframe: '5m' })).toEqual(run)
+    expect(tradeEmbedConvert).toHaveBeenCalledWith(bt, { timeframe: '5m' })
+    expect(await svc.tradeEmbedListRuns()).toEqual([run])
+    expect(await svc.tradeEmbedReport()).toEqual({ meta: { run_id: 'run-1' } })
+    expect(svc.onTradeEmbedProgress(() => undefined)).toBe(off)
+    expect(await svc.tradeEmbedPythonStatus()).toEqual({ path: '/te/python', configured: true, exists: true })
+  })
+
   it('throws a clear error when the bridge is missing', async () => {
     const svc = new ElectronWorkspaceService()
     await expect(svc.getSettings()).rejects.toThrow(/bridge unavailable/i)

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type ScriptChangeMessage, type TerminalDataEvent, type TerminalExitEvent, type WorkshopBridge } from '../shared/ipc'
 import type { AgentSync, SessionList } from '../shared/agent'
 import type { LoadProgress } from '../shared/types'
+import type { TradeEmbedProgress } from '../shared/tradeEmbed'
 
 const bridge: WorkshopBridge = {
   loadMarketData: (source, timeframe, options) =>
@@ -32,6 +33,24 @@ const bridge: WorkshopBridge = {
   writeClipboard: (text) => ipcRenderer.invoke(IPC.writeClipboard, text),
   readClipboard: () => ipcRenderer.invoke(IPC.readClipboard),
   runBacktest: (req) => ipcRenderer.invoke(IPC.runBacktest, req),
+  tradeEmbedConvert: (backtest, options) => ipcRenderer.invoke(IPC.tradeEmbedConvert, backtest, options),
+  tradeEmbedCancelConvert: () => ipcRenderer.invoke(IPC.tradeEmbedCancelConvert),
+  tradeEmbedListRuns: () => ipcRenderer.invoke(IPC.tradeEmbedListRuns),
+  tradeEmbedOpenRun: (runId) => ipcRenderer.invoke(IPC.tradeEmbedOpenRun, runId),
+  tradeEmbedCloseRun: () => ipcRenderer.invoke(IPC.tradeEmbedCloseRun),
+  tradeEmbedPing: () => ipcRenderer.invoke(IPC.tradeEmbedPing),
+  tradeEmbedReport: () => ipcRenderer.invoke(IPC.tradeEmbedReport),
+  tradeEmbedProjection: (query) => ipcRenderer.invoke(IPC.tradeEmbedProjection, query),
+  tradeEmbedNeighbors: (query) => ipcRenderer.invoke(IPC.tradeEmbedNeighbors, query),
+  tradeEmbedDivergentPairs: (query) => ipcRenderer.invoke(IPC.tradeEmbedDivergentPairs, query),
+  tradeEmbedWindows: (query) => ipcRenderer.invoke(IPC.tradeEmbedWindows, query),
+  tradeEmbedPythonStatus: () => ipcRenderer.invoke(IPC.tradeEmbedPythonStatus),
+  pickTradeEmbedPython: () => ipcRenderer.invoke(IPC.pickTradeEmbedPython),
+  onTradeEmbedProgress: (cb) => {
+    const listener = (_e: unknown, p: TradeEmbedProgress): void => cb(p)
+    ipcRenderer.on(IPC.tradeEmbedProgress, listener)
+    return () => ipcRenderer.removeListener(IPC.tradeEmbedProgress, listener)
+  },
   terminalOpen: (cols, rows) => ipcRenderer.invoke(IPC.terminalOpen, cols, rows),
   terminalWrite: (id, data) => ipcRenderer.invoke(IPC.terminalWrite, id, data),
   terminalResize: (id, cols, rows) => ipcRenderer.invoke(IPC.terminalResize, id, cols, rows),

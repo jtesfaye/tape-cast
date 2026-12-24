@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AfterEditBehavior, AppViewId, PermissionMode } from '@shared/agent'
-import { APP_VIEWS } from '@shared/agent'
+import { APP_VIEWS, isViewId } from '@shared/agent'
 import {
   clampDrawerWidth,
   clampSidebarWidth,
@@ -236,7 +236,7 @@ export const useAppStore = create<AppState>((set, get) => {
         drawerWidth: clampDrawerWidth(s.drawerWidth),
         terminalOpen: Boolean(s.terminalOpen),
         terminalHeight: clampTerminalHeight(s.terminalHeight),
-        activeView: s.activeView === 'chart' ? 'chart' : 'chat',
+        activeView: isViewId(s.activeView) ? s.activeView : 'chat',
         sidebarWidth: clampSidebarWidth(s.sidebarWidth),
         afterEdit: s.agentAfterEdit,
         showTurnCost: Boolean(s.showTurnCost),

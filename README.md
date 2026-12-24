@@ -10,6 +10,7 @@ A desktop app for traders who want to turn discretionary chart-reading ideas int
 - **Find script errors quickly.** If a script fails, a toast shows the traceback, the failing line is highlighted, and **Copy Traceback for Agent** copies a report you can give to a coding agent.
 - **Ask a coding agent in the app.** The **Chat** tab keeps a list of sessions and streams replies from the Claude Code CLI you already have logged in. It works in the repo folder, so it follows `CLAUDE.md`, which describes how to write indicators and strategies. You approve tool use, can attach chart context (symbol, script, last run, last error, screenshot), and can jump from an edit to the chart. When the agent saves an indicator or strategy, the chart re-runs it and the Chart tab shows a badge.
 - **Use a terminal.** A shell inside the window, in the repo folder, so you can also run Claude Code or other commands there.
+- **Explore trade clusters.** After a backtest, **Analyze in Trade Embed** indexes the trades with a separate `trade-embed` install and opens an interactive view: a 2D cluster map, similar-trade windows, divergent pairs, and the diagnostic report. Point **tradeEmbedPythonPath** at that install's Python executable (trade-embed does not use this app's `.venv`).
 
 ## Screenshots
 

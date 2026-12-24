@@ -41,12 +41,13 @@ export function tradeNavDelta(e: KeyLike & { target?: unknown }): -1 | 1 | null 
 
 export interface ShortcutActions {
   /** Chart-view shortcuts stay the default so existing callers keep Run Indicator / Run Backtest. */
-  view?: 'chat' | 'chart'
+  view?: 'chat' | 'chart' | 'trade-embed'
   runIndicator: () => void
   runBacktest?: () => void
   toggleTerminal?: () => void
   showChat?: () => void
   showChart?: () => void
+  showTradeEmbed?: () => void
   cycleView?: (dir: 1 | -1) => void
   newSession?: () => void
   focusSearch?: () => void
@@ -71,9 +72,13 @@ export function viewCycleDirection(e: KeyLike): 1 | -1 | null {
  */
 export function handleGlobalShortcut(e: KeyLike, actions: ShortcutActions): boolean {
   const view = actions.view ?? 'chart'
-  if (commandKey(e) && !e.shiftKey && (e.key === '1' || e.key === '2')) {
+  if (commandKey(e) && !e.shiftKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
     e.preventDefault()
-    if (!e.repeat) (e.key === '1' ? actions.showChat : actions.showChart)?.()
+    if (!e.repeat) {
+      if (e.key === '1') actions.showChat?.()
+      else if (e.key === '2') actions.showChart?.()
+      else actions.showTradeEmbed?.()
+    }
     return true
   }
   const cycle = viewCycleDirection(e)

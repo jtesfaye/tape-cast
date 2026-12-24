@@ -199,6 +199,9 @@ function ViewSwitch() {
           </span>
         )}
       </button>
+      <button data-testid="view-trade-embed" onClick={() => setView('trade-embed')} className={`${btn} ${view === 'trade-embed' ? active : idle}`}>
+        Trade Embed
+      </button>
       {view === 'chart' && (
         <button data-testid="agent-pill" onClick={() => setView('chat')} className={`${btn} border-border ${idle}`} title="Back to chat">
           {pill}

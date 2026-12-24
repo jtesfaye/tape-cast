@@ -29,6 +29,21 @@ import type {
   ScriptDescription,
   Timeframe
 } from './types'
+import type {
+  TradeEmbedConvertOptions,
+  TradeEmbedDivergentPairs,
+  TradeEmbedDivergentQuery,
+  TradeEmbedNeighborQuery,
+  TradeEmbedNeighbors,
+  TradeEmbedProgress,
+  TradeEmbedProjection,
+  TradeEmbedProjectionQuery,
+  TradeEmbedPythonStatus,
+  TradeEmbedReport,
+  TradeEmbedRunInfo,
+  TradeEmbedWindows,
+  TradeEmbedWindowsQuery
+} from './tradeEmbed'
 
 /** Which folder / watcher a script belongs to: indicators (default) or strategies. */
 export type ScriptKind = 'indicators' | 'strategies'
@@ -53,6 +68,19 @@ export const IPC = {
   listScripts: 'workspace:listScripts',
   writeClipboard: 'workspace:writeClipboard',
   runBacktest: 'workspace:runBacktest',
+  tradeEmbedConvert: 'workspace:tradeEmbedConvert',
+  tradeEmbedCancelConvert: 'workspace:tradeEmbedCancelConvert',
+  tradeEmbedListRuns: 'workspace:tradeEmbedListRuns',
+  tradeEmbedOpenRun: 'workspace:tradeEmbedOpenRun',
+  tradeEmbedCloseRun: 'workspace:tradeEmbedCloseRun',
+  tradeEmbedPing: 'workspace:tradeEmbedPing',
+  tradeEmbedReport: 'workspace:tradeEmbedReport',
+  tradeEmbedProjection: 'workspace:tradeEmbedProjection',
+  tradeEmbedNeighbors: 'workspace:tradeEmbedNeighbors',
+  tradeEmbedDivergentPairs: 'workspace:tradeEmbedDivergentPairs',
+  tradeEmbedWindows: 'workspace:tradeEmbedWindows',
+  tradeEmbedPythonStatus: 'workspace:tradeEmbedPythonStatus',
+  pickTradeEmbedPython: 'workspace:pickTradeEmbedPython',
   readClipboard: 'workspace:readClipboard',
   terminalOpen: 'workspace:terminalOpen',
   terminalWrite: 'workspace:terminalWrite',
@@ -60,6 +88,7 @@ export const IPC = {
   terminalClose: 'workspace:terminalClose',
   /** main -> renderer events */
   loadProgress: 'workspace:loadProgress',
+  tradeEmbedProgress: 'workspace:tradeEmbedProgress',
   scriptChanged: 'workspace:scriptChanged',
   terminalData: 'workspace:terminalData',
   terminalExit: 'workspace:terminalExit',
@@ -157,6 +186,20 @@ export interface WorkshopBridge {
   writeClipboard(text: string): Promise<void>
   readClipboard(): Promise<string>
   runBacktest(req: RunBacktestRequest): Promise<Result<BacktestResultPayload>>
+  tradeEmbedConvert(backtest: unknown, options?: TradeEmbedConvertOptions): Promise<Result<TradeEmbedRunInfo>>
+  tradeEmbedCancelConvert(): Promise<void>
+  tradeEmbedListRuns(): Promise<TradeEmbedRunInfo[]>
+  tradeEmbedOpenRun(runId: string): Promise<Result<TradeEmbedRunInfo>>
+  tradeEmbedCloseRun(): Promise<void>
+  tradeEmbedPing(): Promise<Result<{ pong: true }>>
+  tradeEmbedReport(): Promise<Result<TradeEmbedReport>>
+  tradeEmbedProjection(query?: TradeEmbedProjectionQuery): Promise<Result<TradeEmbedProjection>>
+  tradeEmbedNeighbors(query: TradeEmbedNeighborQuery): Promise<Result<TradeEmbedNeighbors>>
+  tradeEmbedDivergentPairs(query?: TradeEmbedDivergentQuery): Promise<Result<TradeEmbedDivergentPairs>>
+  tradeEmbedWindows(query: TradeEmbedWindowsQuery): Promise<Result<TradeEmbedWindows>>
+  tradeEmbedPythonStatus(): Promise<TradeEmbedPythonStatus>
+  pickTradeEmbedPython(): Promise<string | null>
+  onTradeEmbedProgress(cb: (p: TradeEmbedProgress) => void): () => void
   terminalOpen(cols: number, rows: number): Promise<Result<TerminalSessionInfo>>
   terminalWrite(id: string, data: string): Promise<boolean>
   terminalResize(id: string, cols: number, rows: number): Promise<boolean>

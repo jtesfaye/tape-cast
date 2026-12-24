@@ -25,6 +25,16 @@ import type {
   Timeframe
 } from '../shared/types'
 import { IndicatorWorkerClient } from './indicatorWorker'
+import { TradeEmbedConvertRunner } from './tradeEmbedConvert'
+import { pythonExists, tradeEmbedRunsRoot, workshopCacheRoot } from './tradeEmbedPaths'
+import { TradeEmbedWorkerClient } from './tradeEmbedWorker'
+import type {
+  TradeEmbedConvertOptions,
+  TradeEmbedDivergentQuery,
+  TradeEmbedNeighborQuery,
+  TradeEmbedProjectionQuery,
+  TradeEmbedWindowsQuery
+} from '../shared/tradeEmbed'
 import { tryLoadNodePtySpawn } from './nodePty'
 import { PythonBridge } from './pythonBridge'
 import { ScriptWatcher } from './scriptWatcher'
@@ -139,6 +149,19 @@ const indicatorWorker = new IndicatorWorkerClient({
   log: (m) => console.log(m)
 })
 
+const tradeEmbedConvert = new TradeEmbedConvertRunner({
+  runsRoot: tradeEmbedRunsRoot(app.getPath('userData')),
+  tempDir: join(app.getPath('temp'), 'backtest-workshop-trade-embed'),
+  getPythonPath: () => settings.get().tradeEmbedPythonPath,
+  getCacheDir: () => workshopCacheRoot(repoRoot),
+  onProgress: (p) => mainWindow?.webContents.send(IPC.tradeEmbedProgress, p),
+  log: (m) => console.log(m)
+})
+const tradeEmbedWorker = new TradeEmbedWorkerClient({
+  getPythonPath: () => settings.get().tradeEmbedPythonPath,
+  log: (m) => console.log(m)
+})
+
 /** Smoke mode: temp copies of two example scripts that the perf pass "saves" over and over. */
 const SMOKE_SCRIPT_DIR = join(app.getPath('temp'), 'backtest-workshop-smoke-scripts')
 const SMOKE_SOURCES = { ema: 'ema.py', fvg: 'fvg.py', rsi: 'rsi.py', sessions: 'sessions_sweeps.py' }
@@ -208,6 +231,44 @@ function registerIpc(): void {
   ipcMain.handle(IPC.runIndicator, (_e, req: RunIndicatorRequest) => indicatorWorker.run(req))
   ipcMain.handle(IPC.describeScript, (_e, path: string) => indicatorWorker.describe(path))
   ipcMain.handle(IPC.runBacktest, (_e, req: RunBacktestRequest) => indicatorWorker.backtest(req))
+  ipcMain.handle(IPC.tradeEmbedConvert, (_e, backtest: unknown, options?: TradeEmbedConvertOptions) =>
+    tradeEmbedConvert.convert(backtest, options ?? {})
+  )
+  ipcMain.handle(IPC.tradeEmbedCancelConvert, () => {
+    tradeEmbedConvert.cancel()
+  })
+  ipcMain.handle(IPC.tradeEmbedListRuns, () => tradeEmbedConvert.listRuns())
+  ipcMain.handle(IPC.tradeEmbedOpenRun, async (_e, runId: string) => {
+    const info = await tradeEmbedConvert.readRun(runId)
+    if (!info) return { ok: false as const, error: { code: 'SOURCE_NOT_FOUND' as const, message: `Trade Embed run not found: ${runId}` } }
+    const opened = await tradeEmbedWorker.open(info.dir)
+    if (!opened.ok) return opened
+    return { ok: true as const, data: info }
+  })
+  ipcMain.handle(IPC.tradeEmbedCloseRun, () => {
+    tradeEmbedWorker.close()
+  })
+  ipcMain.handle(IPC.tradeEmbedPing, () => tradeEmbedWorker.ping())
+  ipcMain.handle(IPC.tradeEmbedReport, () => tradeEmbedWorker.report())
+  ipcMain.handle(IPC.tradeEmbedProjection, (_e, query?: TradeEmbedProjectionQuery) => tradeEmbedWorker.projection(query ?? {}))
+  ipcMain.handle(IPC.tradeEmbedNeighbors, (_e, query: TradeEmbedNeighborQuery) => tradeEmbedWorker.neighbors(query))
+  ipcMain.handle(IPC.tradeEmbedDivergentPairs, (_e, query?: TradeEmbedDivergentQuery) => tradeEmbedWorker.divergentPairs(query ?? {}))
+  ipcMain.handle(IPC.tradeEmbedWindows, (_e, query: TradeEmbedWindowsQuery) => tradeEmbedWorker.windows(query))
+  ipcMain.handle(IPC.tradeEmbedPythonStatus, () => {
+    const path = settings.get().tradeEmbedPythonPath
+    return { path, configured: Boolean(path), exists: pythonExists(path) }
+  })
+  ipcMain.handle(IPC.pickTradeEmbedPython, async () => {
+    const opts = {
+      properties: ['openFile' as const],
+      filters: [
+        { name: 'Python interpreter', extensions: ['exe', ''] },
+        { name: 'All files', extensions: ['*'] }
+      ]
+    }
+    const r = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
   ipcMain.handle(IPC.readClipboard, () => {
     const text = clipboard.readText()
     return text.length > 1_000_000 ? text.slice(0, 1_000_000) : text
@@ -312,6 +373,8 @@ function registerIpc(): void {
     }
     python.dispose()
     indicatorWorker.dispose()
+    tradeEmbedConvert.dispose()
+    tradeEmbedWorker.dispose()
     terminals.closeAll()
     await agents.shutdown()
     await watcher.stop()
@@ -389,6 +452,8 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   python.dispose()
   indicatorWorker.dispose()
+  tradeEmbedConvert.dispose()
+  tradeEmbedWorker.dispose()
   terminals.closeAll()
   void agents.shutdown()
   void watcher.stop()
