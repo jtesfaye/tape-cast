@@ -11,6 +11,8 @@ import { ChatPane } from './components/chat/ChatPane'
 import { ChartBridge } from './components/chat/ChartBridge'
 import { contextPreview } from './lib/chatContext'
 import { useChatStore } from './store/useChatStore'
+import { useTradeEmbedStore } from './store/useTradeEmbedStore'
+import { TradeEmbedView } from './components/tradeEmbed/TradeEmbedView'
 import { StatusBar } from './components/StatusBar'
 import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
@@ -102,6 +104,7 @@ export function App() {
         void useScriptStore.getState().init()
         void useBacktestStore.getState().init()
         void useChatStore.getState().init()
+        void useTradeEmbedStore.getState().init()
       }
     })()
     return () => {
@@ -121,6 +124,7 @@ export function App() {
         toggleTerminal: () => useAppStore.getState().toggleTerminal(),
         showChat: () => useAppStore.getState().setActiveView('chat'),
         showChart: () => useAppStore.getState().setActiveView('chart'),
+        showTradeEmbed: () => useAppStore.getState().setActiveView('trade-embed'),
         cycleView: (dir) => useAppStore.getState().cycleView(dir),
         newSession: () => {
           useAppStore.getState().setActiveView('chat')
@@ -183,6 +187,11 @@ export function App() {
             <div className="absolute inset-0 z-10 flex min-h-0 bg-bg" data-testid="chat-view">
               <SessionSidebar />
               <ChatPane />
+            </div>
+          )}
+          {activeView === 'trade-embed' && (
+            <div className="absolute inset-0 z-10 flex min-h-0 bg-bg">
+              <TradeEmbedView />
             </div>
           )}
         </div>

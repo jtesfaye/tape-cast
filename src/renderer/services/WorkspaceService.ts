@@ -31,6 +31,21 @@ import type {
   WorkshopErrorCode
 } from '@shared/types'
 import type { ScriptKind, TerminalDataEvent, TerminalExitEvent, TerminalSessionInfo, WatchSlot } from '@shared/ipc'
+import type {
+  TradeEmbedConvertOptions,
+  TradeEmbedDivergentPairs,
+  TradeEmbedDivergentQuery,
+  TradeEmbedNeighborQuery,
+  TradeEmbedNeighbors,
+  TradeEmbedProgress,
+  TradeEmbedProjection,
+  TradeEmbedProjectionQuery,
+  TradeEmbedPythonStatus,
+  TradeEmbedReport,
+  TradeEmbedRunInfo,
+  TradeEmbedWindows,
+  TradeEmbedWindowsQuery
+} from '@shared/tradeEmbed'
 
 /** Error thrown by every WorkspaceService method. */
 export class WorkspaceError extends Error {
@@ -97,6 +112,22 @@ export interface WorkspaceService {
   runBacktest(configPath: string): Promise<BacktestResultPayload>
   /** Convenience: run a backtest from an in-memory config (built from the current script / timeframe / window / params). */
   runBacktestConfig(config: BacktestConfig): Promise<BacktestResultPayload>
+  /** Index a backtest with `trade_embed convert-tapecast`. Progress arrives on `onTradeEmbedProgress`. */
+  tradeEmbedConvert(backtest: BacktestResultPayload, options?: TradeEmbedConvertOptions): Promise<TradeEmbedRunInfo>
+  tradeEmbedCancelConvert(): Promise<void>
+  tradeEmbedListRuns(): Promise<TradeEmbedRunInfo[]>
+  /** Start (or switch) the persistent worker on a saved run. */
+  tradeEmbedOpenRun(runId: string): Promise<TradeEmbedRunInfo>
+  tradeEmbedCloseRun(): Promise<void>
+  tradeEmbedPing(): Promise<{ pong: true }>
+  tradeEmbedReport(): Promise<TradeEmbedReport>
+  tradeEmbedProjection(query?: TradeEmbedProjectionQuery): Promise<TradeEmbedProjection>
+  tradeEmbedNeighbors(query: TradeEmbedNeighborQuery): Promise<TradeEmbedNeighbors>
+  tradeEmbedDivergentPairs(query?: TradeEmbedDivergentQuery): Promise<TradeEmbedDivergentPairs>
+  tradeEmbedWindows(query: TradeEmbedWindowsQuery): Promise<TradeEmbedWindows>
+  tradeEmbedPythonStatus(): Promise<TradeEmbedPythonStatus>
+  pickTradeEmbedPython(): Promise<string | null>
+  onTradeEmbedProgress(cb: (p: TradeEmbedProgress) => void): Unsubscribe
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   getDatasetInfo(source: string): Promise<DatasetInfo>

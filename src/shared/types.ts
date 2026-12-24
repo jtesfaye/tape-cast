@@ -304,6 +304,11 @@ export interface AppSettings {
   drawerOpen: boolean
   /** Python interpreter; null = the repo venv (bin/python or Scripts/python.exe). */
   pythonPath: string | null
+  /**
+   * Interpreter for the separate `trade-embed` virtualenv. Null until the user
+   * sets or browses to it; tape-cast's own `.venv` is never used as a fallback.
+   */
+  tradeEmbedPythonPath: string | null
   /** active indicator script (default: <repo>/indicators/ema.py, filled in by main) */
   activeScriptPath: string | null
   /** parameter overrides, per script path */
@@ -354,6 +359,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoReload: true,
   drawerOpen: true,
   pythonPath: null,
+  tradeEmbedPythonPath: null,
   activeScriptPath: null,
   scriptParams: {},
   indicatorTimeoutSec: 30,

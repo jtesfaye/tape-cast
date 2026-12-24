@@ -16,10 +16,10 @@ export const SUMMARY_MESSAGES = 20
 
 export type PermissionMode = 'ask' | 'auto-edit'
 export type SessionStatus = 'idle' | 'running' | 'awaiting-approval' | 'interrupted' | 'error'
-export type AppViewId = 'chat' | 'chart'
+export type AppViewId = 'chat' | 'chart' | 'trade-embed'
 /** Reserved so a later Strategy Lab view does not reshape the shell. Not built in v1. */
 export type ViewId = AppViewId | 'strategy-lab'
-export const APP_VIEWS: readonly AppViewId[] = ['chat', 'chart']
+export const APP_VIEWS: readonly AppViewId[] = ['chat', 'chart', 'trade-embed']
 export type AfterEditBehavior = 'stay' | 'badge' | 'switch'
 export type TitleSource = 'auto' | 'user'
 
@@ -283,7 +283,7 @@ export function newSessionMeta(id: string, now: number, provider: string, permis
 }
 
 export function isViewId(v: unknown): v is AppViewId {
-  return v === 'chat' || v === 'chart'
+  return v === 'chat' || v === 'chart' || v === 'trade-embed'
 }
 
 export function isPermissionMode(v: unknown): v is PermissionMode {

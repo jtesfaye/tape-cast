@@ -12,6 +12,7 @@ import { ParamsForm } from './ParamsPanel'
 import { SourceViewer } from './ScriptViewer'
 import { EquityChart } from './EquityChart'
 import { TradeLog } from './TradeLog'
+import { useTradeEmbedStore } from '../store/useTradeEmbedStore'
 
 const TONE: Record<Tone, string> = { good: 'text-emerald-400', bad: 'text-red-400', neutral: 'text-fg' }
 
@@ -116,6 +117,7 @@ function ChartStyle() {
 
 function Results() {
   const result = useBacktestStore((s) => s.result)
+  const analyze = useTradeEmbedStore((s) => s.analyzeCurrentBacktest)
   const status = useBacktestStore((s) => s.status)
   const strategyPath = useBacktestStore((s) => s.strategyPath)
   const setSubTab = useBacktestStore((s) => s.setSubTab)
@@ -149,6 +151,18 @@ function Results() {
             <EquityChart />
           </div>
           <RunInfo r={result} />
+          {result.trades.length > 0 && (
+            <div className="shrink-0 px-3 pb-1">
+              <button
+                className="w-full rounded border border-border px-2 py-1 text-xs hover:bg-hover"
+                data-testid="analyze-trade-embed"
+                onClick={() => void analyze()}
+                title="Index this backtest with trade-embed and open the Trade Embed view"
+              >
+                Analyze in Trade Embed
+              </button>
+            </div>
+          )}
           <ChartStyle />
           <div className="flex min-h-[170px] flex-1 flex-col">
             <TradeLog />

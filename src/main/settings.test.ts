@@ -69,6 +69,16 @@ describe('sanitize (backtest settings)', () => {
     expect(custom.agentAfterEdit).toBe('switch')
     expect(custom.agentAllowedTools).toEqual(['Bash(git:*)', 'Edit'])
     expect(sanitize({ activeView: 'lab' as never }).activeView).toBe('chat')
+    expect(sanitize({ activeView: 'trade-embed' }).activeView).toBe('trade-embed')
+  })
+
+  it('keeps a trade-embed Python path and drops a non-string', () => {
+    expect(sanitize({}).tradeEmbedPythonPath).toBeNull()
+    expect(sanitize({ tradeEmbedPythonPath: '/opt/trade-embed/.venv/bin/python' }).tradeEmbedPythonPath).toBe(
+      '/opt/trade-embed/.venv/bin/python'
+    )
+    expect(sanitize({ tradeEmbedPythonPath: 12 as never }).tradeEmbedPythonPath).toBeNull()
+    expect(sanitize({ tradeEmbedPythonPath: null }).tradeEmbedPythonPath).toBeNull()
   })
 
   it('keeps a custom date range and drops one that cannot be a range', () => {
