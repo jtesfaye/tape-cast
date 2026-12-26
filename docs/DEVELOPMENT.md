@@ -83,7 +83,7 @@ The smoke `userData` folder is reset before and after. `npm run smoke -- --size=
 
 ## Chat (Phase 4)
 
-The window opens on **Chat** (change it with the Chat | Chart | Backtest | Trade Embed control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`). The chart stays
+The window opens on **Chat** (change it with the Chat | Chart | Backtest | Cluster control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`). The chart stays
 mounted while you chat or work on the Backtest tab, so zoom, overlays, and a running backtest are still there when you switch back.
 `Cmd/Ctrl+Enter` sends in Chat and runs a backtest on Chart or Backtest. `Cmd/Ctrl+R` runs the indicator on Chart or Backtest.
 
