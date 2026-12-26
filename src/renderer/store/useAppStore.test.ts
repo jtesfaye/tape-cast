@@ -61,13 +61,13 @@ describe('useAppStore', () => {
       theme: 'light',
       timeframe: '15m',
       rangePreset: '90d',
-      drawerOpen: false,
-      datasetPath: '/some/file.csv'
+      datasetPath: '/some/file.csv',
+      activeView: 'backtest'
     })
     await useAppStore.getState().init()
     const s = useAppStore.getState()
-    expect([s.theme, s.timeframe, s.rangePreset, s.drawerOpen, s.datasetPath]).toEqual([
-      'light', '15m', '90d', false, '/some/file.csv'
+    expect([s.theme, s.timeframe, s.rangePreset, s.activeView, s.datasetPath]).toEqual([
+      'light', '15m', '90d', 'backtest', '/some/file.csv'
     ])
     expect(ws.loadMarketData).toHaveBeenCalledWith('/some/file.csv', '15m', {
       start: LAST - 90 * 86400,
@@ -99,17 +99,7 @@ describe('useAppStore', () => {
     expect(ws.loadMarketData).not.toHaveBeenCalled()
   })
 
-  it('drawer width persists on commit (not on each drag tick) and the terminal toggle persists', () => {
-    useAppStore.getState().setDrawerWidth(500)
-    expect(useAppStore.getState().drawerWidth).toBe(500)
-    expect(ws.setSettings).not.toHaveBeenCalled()
-    useAppStore.getState().setDrawerWidth(500, true)
-    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerWidth: 500 })
-    useAppStore.getState().setDrawerWidth(12, true)
-    expect(useAppStore.getState().drawerWidth).toBe(280)
-    useAppStore.getState().resetDrawerWidth()
-    expect(useAppStore.getState().drawerWidth).toBe(384)
-    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerWidth: 384 })
+  it('the terminal toggle and height persist', () => {
     useAppStore.getState().toggleTerminal()
     expect(useAppStore.getState().terminalOpen).toBe(true)
     expect(ws.setSettings).toHaveBeenLastCalledWith({ terminalOpen: true })
@@ -119,24 +109,31 @@ describe('useAppStore', () => {
     expect(useAppStore.getState().terminalHeight).toBe(240)
   })
 
-  it('init restores drawer width and the terminal panel', async () => {
-    ws.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, drawerWidth: 510, terminalOpen: true, terminalHeight: 280 })
+  it('init restores the terminal panel and the last top-level view', async () => {
+    ws.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, terminalOpen: true, terminalHeight: 280, activeView: 'chart' })
     await useAppStore.getState().init({ autoLoad: false })
     const s = useAppStore.getState()
-    expect(s.drawerWidth).toBe(510)
     expect(s.terminalOpen).toBe(true)
     expect(s.terminalHeight).toBe(280)
+    expect(s.activeView).toBe('chart')
   })
 
-  it('toggleTheme / toggleDrawer persist', () => {
+  it('toggleTheme persists, and setActiveView / cycleView include the Backtest tab', () => {
     useAppStore.getState().toggleTheme()
     expect(useAppStore.getState().theme).toBe('light')
     expect(ws.setSettings).toHaveBeenLastCalledWith({ theme: 'light' })
     useAppStore.getState().toggleTheme()
     expect(ws.setSettings).toHaveBeenLastCalledWith({ theme: 'dark' })
-    useAppStore.getState().toggleDrawer()
-    expect(useAppStore.getState().drawerOpen).toBe(false)
-    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerOpen: false })
+    useAppStore.getState().setActiveView('backtest')
+    expect(useAppStore.getState().activeView).toBe('backtest')
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ activeView: 'backtest' })
+    useAppStore.getState().cycleView(1)
+    expect(useAppStore.getState().activeView).toBe('trade-embed')
+    useAppStore.getState().cycleView(-1)
+    expect(useAppStore.getState().activeView).toBe('backtest')
+    useAppStore.getState().setActiveView('chart')
+    useAppStore.getState().cycleView(1)
+    expect(useAppStore.getState().activeView).toBe('backtest')
   })
 
   it('range presets: all -> start 0, auto -> default window, 30d/1y relative to last bar', async () => {

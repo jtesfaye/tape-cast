@@ -2,10 +2,8 @@ import { create } from 'zustand'
 import type { AfterEditBehavior, AppViewId, PermissionMode } from '@shared/agent'
 import { APP_VIEWS, isViewId } from '@shared/agent'
 import {
-  clampDrawerWidth,
   clampSidebarWidth,
   clampTerminalHeight,
-  DRAWER_DEFAULT_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
   TERMINAL_DEFAULT_HEIGHT
 } from '@shared/layout'
@@ -33,8 +31,6 @@ import {
 import { workspace } from '../services'
 import { WorkspaceError } from '../services/WorkspaceService'
 
-export type DrawerTab = 'script' | 'results'
-
 /** What the chart reports after it has actually put bars on screen. */
 export interface RenderedInfo {
   count: number
@@ -55,11 +51,8 @@ interface AppState {
   rangeError: string | null
   /** Set when a custom window was longer than the bar cap and the chart kept the most recent bars. */
   rangeNotice: string | null
-  drawerOpen: boolean
-  drawerWidth: number
   terminalOpen: boolean
   terminalHeight: number
-  drawerTab: DrawerTab
   activeView: AppViewId
   sidebarWidth: number
   afterEdit: AfterEditBehavior
@@ -93,14 +86,9 @@ interface AppState {
   /** Apply a custom Chicago session range. Returns an error message and leaves the chart alone when the dates are invalid. */
   setCustomRange: (range: CustomRange) => Promise<string | null>
   toggleTheme: () => void
-  toggleDrawer: () => void
-  /** `persistChange` writes settings.json. Drag updates skip it until pointer-up. */
-  setDrawerWidth: (width: number, persistChange?: boolean) => void
-  resetDrawerWidth: () => void
   toggleTerminal: () => void
   setTerminalHeight: (height: number, persistChange?: boolean) => void
   resetTerminalHeight: () => void
-  setDrawerTab: (t: DrawerTab) => void
   reportRendered: (r: RenderedInfo) => void
   setActiveView: (view: AppViewId) => void
   cycleView: (dir: 1 | -1) => void
@@ -194,11 +182,8 @@ export const useAppStore = create<AppState>((set, get) => {
     customRange: DEFAULT_SETTINGS.customRange,
     rangeError: null,
     rangeNotice: null,
-    drawerOpen: DEFAULT_SETTINGS.drawerOpen,
-    drawerWidth: DEFAULT_SETTINGS.drawerWidth,
     terminalOpen: DEFAULT_SETTINGS.terminalOpen,
     terminalHeight: DEFAULT_SETTINGS.terminalHeight,
-    drawerTab: 'script',
     activeView: DEFAULT_SETTINGS.activeView,
     sidebarWidth: DEFAULT_SETTINGS.sidebarWidth,
     afterEdit: DEFAULT_SETTINGS.agentAfterEdit,
@@ -232,8 +217,6 @@ export const useAppStore = create<AppState>((set, get) => {
         timeframe: s.timeframe,
         rangePreset: s.rangePreset,
         customRange: s.customRange,
-        drawerOpen: s.drawerOpen,
-        drawerWidth: clampDrawerWidth(s.drawerWidth),
         terminalOpen: Boolean(s.terminalOpen),
         terminalHeight: clampTerminalHeight(s.terminalHeight),
         activeView: isViewId(s.activeView) ? s.activeView : 'chat',
@@ -313,23 +296,6 @@ export const useAppStore = create<AppState>((set, get) => {
       persist({ theme })
     },
 
-    toggleDrawer: () => {
-      const drawerOpen = !get().drawerOpen
-      set({ drawerOpen })
-      persist({ drawerOpen })
-    },
-
-    setDrawerWidth: (width, persistChange = false) => {
-      const drawerWidth = clampDrawerWidth(width)
-      set({ drawerWidth })
-      if (persistChange) persist({ drawerWidth })
-    },
-
-    resetDrawerWidth: () => {
-      set({ drawerWidth: DRAWER_DEFAULT_WIDTH })
-      persist({ drawerWidth: DRAWER_DEFAULT_WIDTH })
-    },
-
     toggleTerminal: () => {
       const terminalOpen = !get().terminalOpen
       set({ terminalOpen })
@@ -347,7 +313,6 @@ export const useAppStore = create<AppState>((set, get) => {
       persist({ terminalHeight: TERMINAL_DEFAULT_HEIGHT })
     },
 
-    setDrawerTab: (drawerTab) => set({ drawerTab }),
     reportRendered: (rendered) => set({ rendered }),
 
     setActiveView: (activeView) => {

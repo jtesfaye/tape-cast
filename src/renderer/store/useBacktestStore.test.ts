@@ -100,9 +100,9 @@ describe('init / run', () => {
     expect(ws.describeScript).toHaveBeenCalledWith(STRAT)
   })
 
-  it('run sends a config built from the chart state and stores the result; a button run opens Tab B', async () => {
+  it('run sends a config built from the chart state and stores the result; a button run opens the Backtest tab', async () => {
     await ready()
-    useAppStore.setState({ drawerOpen: false, drawerTab: 'script' })
+    useAppStore.setState({ activeView: 'chart' })
     ws.runBacktestConfig.mockResolvedValue(payload(null, [trade('T-001')]))
     await useBacktestStore.getState().run()
     expect(ws.runBacktestConfig).toHaveBeenCalledWith({
@@ -114,8 +114,8 @@ describe('init / run', () => {
     expect(s.result?.trades).toHaveLength(1)
     expect(s.lastConfig?.timeframe).toBe('15m')
     expect(s.lastCustomRange).toBeNull()
-    expect(useAppStore.getState().drawerTab).toBe('results')
-    expect(useAppStore.getState().drawerOpen).toBe(true)
+    expect(s.subTab).toBe('results')
+    expect(useAppStore.getState().activeView).toBe('backtest')
   })
 
   it('a custom chart window is recorded so Results can show those dates', async () => {
@@ -186,12 +186,12 @@ describe('init / run', () => {
     expect(useBacktestStore.getState().result?.trades[0].id).toBe('T-009')
   })
 
-  it('file-triggered runs do not switch the drawer tab', async () => {
+  it('file-triggered runs do not switch away from the Chart tab', async () => {
     await ready()
-    useAppStore.setState({ drawerTab: 'script' })
+    useAppStore.setState({ activeView: 'chart' })
     ws.runBacktestConfig.mockResolvedValue(payload())
     await useBacktestStore.getState().run('file')
-    expect(useAppStore.getState().drawerTab).toBe('script')
+    expect(useAppStore.getState().activeView).toBe('chart')
   })
 })
 

@@ -235,7 +235,7 @@ const SUBTABS: { id: BacktestSubTab; label: string }[] = [
   { id: 'strategy', label: 'Strategy & Params' }
 ]
 
-/** Drawer tab B: run controls + status, then Results (cards, equity, trade log) or the Strategy source / params. */
+/** Run controls + status, then Results (cards, equity, trade log) or the Strategy source / params. */
 export function BacktestPanel() {
   const subTab = useBacktestStore((s) => s.subTab)
   const setSubTab = useBacktestStore((s) => s.setSubTab)

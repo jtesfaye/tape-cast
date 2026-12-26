@@ -2,7 +2,7 @@ import { useScriptStore } from '../store/useScriptStore'
 import { ParamsPanel } from './ParamsPanel'
 import { ScriptViewer } from './ScriptViewer'
 
-/** Drawer tab A: script path, generated parameter controls, and the live read-only source. */
+/** Indicator script path, generated parameter controls, and the live read-only source. */
 export function ScriptPanel() {
   const path = useScriptStore((s) => s.activeScriptPath)
   const pickScript = useScriptStore((s) => s.pickScript)

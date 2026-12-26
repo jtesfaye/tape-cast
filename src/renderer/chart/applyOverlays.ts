@@ -94,7 +94,7 @@ export function preserveViewport(
 }
 
 /**
- * Resize the chart canvas when the drawer or terminal changes the container.
+ * Resize the chart canvas when the terminal or a view switch changes the container.
  * The visible logical range is restored (same candles, same zoom) and `fitContent()` is never called.
  * A size under 2px is ignored so a momentary 0×0 layout cannot wipe the range.
  */

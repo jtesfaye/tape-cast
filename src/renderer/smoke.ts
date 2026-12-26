@@ -341,7 +341,7 @@ async function zoomToRecent(): Promise<{ from: number; to: number }> {
 
 /**
  * Pass "indicators": the combined demo script (lines, zones, rays incl. endTime null, markers, rsi sub-pane) on the
- * real chart, the drawer viewer + params panel, a real file save (watch -> re-run -> same viewport), and the
+ * real chart, the Backtest-tab viewer + params panel, a real file save (watch -> re-run -> same viewport), and the
  * syntax-error cycle (toast, status, error-line highlight, copy, recovery). Screenshots for eyeballing.
  */
 async function passIndicators(): Promise<void> {
@@ -361,14 +361,18 @@ async function passIndicators(): Promise<void> {
   const range0 = await zoomToRecent()
   await waitPainted('demo after zoom', (s) => s.zones > 0 && s.levels > 0)
 
-  // drawer: live source viewer + generated parameter controls
+  // Backtest tab: live source viewer + generated parameter controls
+  st().setActiveView('backtest')
+  await waitFor('backtest tab', () => useAppStore.getState().activeView === 'backtest' && !!byTestId('backtest-view'))
   await waitFor('viewer', () => (byTestId('script-viewer')?.textContent ?? '').includes('def compute'))
-  if (!(byTestId('script-path')?.textContent ?? '').endsWith('demo_all.py')) throw new SmokeFail('drawer: script path not shown')
+  if (!(byTestId('script-path')?.textContent ?? '').endsWith('demo_all.py')) throw new SmokeFail('backtest: script path not shown')
   const rows = document.querySelectorAll('[data-testid^="param-row-"]').length
-  if (rows !== 13) throw new SmokeFail(`drawer: expected 13 parameter rows, found ${rows}`)
+  if (rows !== 13) throw new SmokeFail(`backtest: expected 13 parameter rows, found ${rows}`)
   for (const t of ['ema_length', 'fvg_fill_on', 'fvg_show_filled', 'sess_asia_start_hour', 'ema_color']) {
-    if (!byTestId(`param-${t}`)) throw new SmokeFail(`drawer: no control for ${t}`)
+    if (!byTestId(`param-${t}`)) throw new SmokeFail(`backtest: no control for ${t}`)
   }
+  st().setActiveView('chart')
+  await nextFrame()
 
   const out = sc.getState().lastOutput!
   const chart = getChartHandle()!
@@ -508,9 +512,9 @@ async function waitBacktestDone(label: string, seq0: number, ms = 120_000): Prom
 
 /**
  * Pass "backtest": a temp copy of strategies/ema_cross.py on the 5m default window. Run through the real button,
- * trades painted on the chart with the viewport untouched, Tab B (cards, equity, trade log), a trade-log click that
- * scrolls the chart (zoom kept, trade centred), a syntax error in the strategy (toast, banner, source highlight, last
- * trades kept) and recovery, and the save -> auto re-run loop. Screenshots for eyeballing.
+ * trades painted on the chart with the viewport untouched, the Backtest tab (cards, equity, trade log), a trade-log click
+ * that switches to Chart and scrolls (zoom kept, trade centred), a syntax error in the strategy (toast, banner, source
+ * highlight, last trades kept) and recovery, and the save -> auto re-run loop. Screenshots for eyeballing.
  */
 async function passBacktest(): Promise<void> {
   const st = useAppStore.getState
@@ -528,11 +532,12 @@ async function passBacktest(): Promise<void> {
   if (bt.getState().status.kind !== 'done') throw new SmokeFail(`first run: ${JSON.stringify(bt.getState().status)}`)
   await sleep(500)
 
-  // 1. the real button: trades arrive, Tab B opens, the viewport does not move
+  // 1. the real button: trades arrive, the Backtest tab opens, the viewport does not move
   const chart = getChartHandle()
   if (!chart) throw new SmokeFail('no chart handle')
   const ts = chart.timeScale()
-  useAppStore.setState({ drawerTab: 'script' })
+  st().setActiveView('chart')
+  await nextFrame()
   await sleep(100)
   const rangeBefore = ts.getVisibleLogicalRange()
   const button = byTestId<HTMLButtonElement>('run-backtest')
@@ -545,8 +550,8 @@ async function passBacktest(): Promise<void> {
   await sleep(300)
   const rangeAfter = ts.getVisibleLogicalRange()
   if (!sameRange(rangeBefore, rangeAfter)) throw new SmokeFail(`viewport moved by the backtest ${rangeStr(rangeBefore)} -> ${rangeStr(rangeAfter)}`)
-  if (useAppStore.getState().drawerTab !== 'results') throw new SmokeFail('Tab B did not open after the run')
-  await waitFor('Tab B content', () => !!byTestId('backtest-cards') && !!byTestId('equity-chart') && !!byTestId('trade-log'))
+  if (useAppStore.getState().activeView !== 'backtest') throw new SmokeFail('Backtest tab did not open after the run')
+  await waitFor('Backtest tab content', () => !!byTestId('backtest-cards') && !!byTestId('equity-chart') && !!byTestId('trade-log') && !!byTestId('backtest-window'))
   for (const id of ['net_pnl', 'win_rate', 'profit_factor', 'max_drawdown', 'total_trades']) {
     if (!byTestId(`card-${id}`)) throw new SmokeFail(`summary card ${id} missing`)
   }
@@ -596,6 +601,7 @@ async function passBacktest(): Promise<void> {
   if (target >= before.from && target <= before.to) throw new SmokeFail('the middle trade is already on the chart')
   const visibleBefore = before.to - before.from
   byTestId(`trade-row-${mid.id}`)!.click()
+  await waitFor('chart tab after trade click', () => useAppStore.getState().activeView === 'chart', 5000)
   await waitFor('chart centred on the trade', () => {
     const r = ts.getVisibleLogicalRange()
     return !!r && Math.abs((r.from + r.to) / 2 - target) <= 1
@@ -628,6 +634,7 @@ async function passBacktest(): Promise<void> {
   await workspace.reportSmoke(`SMOKE_BT_NAV_OK from=${mid.id} to=${nextTrade.id} via=ArrowDown`)
 
   // 4. a syntax error in the strategy: error status, toast, banner, highlighted source line, last trades kept & dimmed
+  st().setActiveView('backtest')
   await sleep(300)
   const keptTrades = bt.getState().result!.trades.length
   const rangeErr0 = ts.getVisibleLogicalRange()
@@ -719,13 +726,13 @@ async function stableRange(): Promise<{ from: number; to: number }> {
 }
 
 /**
- * No market data: open the terminal, run a command, see the output, drag the drawer, and confirm the
+ * No market data: open the terminal, run a command, see the output, switch Chart ↔ Backtest, and confirm the
  * chart's visible logical range did not move. Then close the panel (the pty must reject further input).
  */
 async function passTerminal(): Promise<void> {
   const st = useAppStore.getState
   await st().init({ autoLoad: false })
-  if (!st().drawerOpen) st().toggleDrawer()
+  st().setActiveView('chart')
   await nextFrame()
   useAppStore.setState({
     bars: syntheticBars(),
@@ -762,33 +769,27 @@ async function passTerminal(): Promise<void> {
   const range1 = await stableRange()
   if (!sameRange(range0, range1)) throw new SmokeFail(`opening the terminal moved the viewport ${fmtRange(range0)} -> ${fmtRange(range1)}`)
 
-  const handle = byTestId('drawer-resize-handle')
-  const drawer = byTestId('drawer')
-  if (!handle || !drawer) throw new SmokeFail('drawer resize handle missing')
-  const beforeW = drawer.getBoundingClientRect().width
-  const hr = handle.getBoundingClientRect()
-  const startX = hr.left + hr.width / 2
-  const pointer = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse' as const, button: 0, buttons: 1, clientY: hr.top + 8 }
-  handle.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, clientX: startX }))
-  window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientX: startX - 140 }))
-  window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: startX - 140 }))
-  await nextFrame()
-  const wide = drawer.getBoundingClientRect().width
-  if (wide < beforeW + 80) throw new SmokeFail(`drawer did not grow (${Math.round(beforeW)} -> ${Math.round(wide)})`)
-  const range2 = await stableRange()
-  if (!sameRange(range0, range2)) throw new SmokeFail(`resizing the drawer moved the viewport ${fmtRange(range0)} -> ${fmtRange(range2)}`)
+  if (byTestId('drawer') || byTestId('drawer-resize-handle')) throw new SmokeFail('chart still has a side drawer')
+  const chartHost = byTestId('chart-host')
+  const workspaceRow = byTestId('workspace-row')
+  if (!chartHost || !workspaceRow) throw new SmokeFail('chart host missing')
+  if (chartHost.getBoundingClientRect().width < workspaceRow.getBoundingClientRect().width - 2) {
+    throw new SmokeFail('chart is not full width')
+  }
   await workspace.reportSmoke('', undefined, undefined, undefined, 'terminal-open')
 
-  handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-  await waitFor('drawer reset', () => Math.abs(drawer.getBoundingClientRect().width - 384) < 3, 2000)
-  const range3 = await stableRange()
-  if (!sameRange(range0, range3)) throw new SmokeFail(`resetting the drawer moved the viewport ${fmtRange(range0)} -> ${fmtRange(range3)}`)
+  st().setActiveView('backtest')
+  await waitFor('backtest tab', () => !!byTestId('backtest-view') && useAppStore.getState().activeView === 'backtest', 3000)
+  st().setActiveView('chart')
+  await nextFrame()
+  const range2 = await stableRange()
+  if (!sameRange(range0, range2)) throw new SmokeFail(`switching Chart ↔ Backtest moved the viewport ${fmtRange(range0)} -> ${fmtRange(range2)}`)
 
   byTestId<HTMLButtonElement>('terminal-close')?.click()
   await waitFor('terminal closed', () => !byTestId('terminal-panel'), 3000)
   await sleep(150)
   if (await workspace.writeTerminal(session, 'echo STILL\n')) throw new SmokeFail('pty still accepted input after the panel closed')
-  await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=${Math.round(wide)} closed=1`)
+  await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 chart_full_width=1 closed=1`)
 }
 
 /**
@@ -824,6 +825,8 @@ async function passChat(): Promise<void> {
   await waitFor('synthetic bars', () => (st().rendered?.count ?? 0) >= 100, 8000)
   const range0 = await stableRange()
   st().setActiveView('chat')
+  await nextFrame()
+  st().setActiveView('backtest')
   await nextFrame()
   st().setActiveView('chart')
   await nextFrame()

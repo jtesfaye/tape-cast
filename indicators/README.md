@@ -75,7 +75,7 @@ error. Output values are rounded to the data's price precision + 2 digits (NQ: 4
 | `demo_all.py` | all of the above in one script (lines, zones, rays incl. open-ended ones, markers, RSI sub-pane); composes its sibling scripts by file path and prefixes their parameters (`ema_length`, `fvg_min_gap`, `sess_max_sessions`, `rsi_length` ...). A template for building bigger indicators from small ones. It needs the four example scripts next to it. |
 
 ## In the app
-Pick a script from the top-bar menu (the `indicators/*.py` list + "Open file…"); the drawer's **Script & Parameters**
-tab builds one control per `PARAMS` entry (sliders/number fields for int and float with your `min`/`max`/`step`,
+Pick a script from the top-bar menu (the `indicators/*.py` list + "Open file…"); the **Backtest** tab's **Script & Parameters**
+pane builds one control per `PARAMS` entry (sliders/number fields for int and float with your `min`/`max`/`step`,
 checkboxes for bool, selects for `choices`, text fields for str; `label` is the caption), keeps your overrides per script,
 and shows the script source with the line of the last error highlighted. Anything you save is re-run automatically.

@@ -4,7 +4,7 @@ Technical notes for the Backtest Workshop app. For an introduction, see the [REA
 
 Desktop workstation for turning discretionary price-action ideas into Python indicators and backtests
 (see `docs/SPEC.md`). Electron + React shell, local NQ data loader with a parquet cache, a lightweight-charts
-candlestick chart, live indicator reload, backtests, a resizable side panel, and an integrated terminal.
+candlestick chart, live indicator reload, backtests on their own tab, and an integrated terminal.
 
 ## Stack
 Electron 39.8.10 (pinned) · React 19 · TypeScript (strict) · Tailwind v4 (`@tailwindcss/vite`) · Zustand ·
@@ -55,24 +55,24 @@ Builds, then launches the app eight times with `WORKSHOP_SMOKE=1` (each with a h
    `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
    every overlay kind and the viewport after each timeframe switch, writes `$TMPDIR/backtest-workshop-smoke.png`.
 2. **indicators** – the combined `demo_all.py` (a temp copy) on 5m, zoomed to a recent window: `SMOKE_IND_OK` (counts of
-   lines/zones/levels/markers/panes), the drawer's parameter panel and source viewer, typing into a parameter field
+   lines/zones/levels/markers/panes), the Backtest tab's parameter panel and source viewer, typing into a parameter field
    (`SMOKE_PARAMS_OK`), a real file save with detection latency, round trip and an unchanged viewport
    (`SMOKE_WATCH_OK`), then a syntax error: status, toast, highlighted line, clipboard content (`SMOKE_CLIPBOARD_OK`,
    `SMOKE_ERR_OK`) and recovery (`SMOKE_ERR_RECOVERED`). Screenshots: `…-smoke-indicators.png`, `…-smoke-error.png`.
 3. **backtest** – a temp copy of `strategies/ema_cross.py` on the 5m default window. The real **Run Backtest** button:
-   Tab B opens by itself, the viewport is unchanged, trades (connectors + SL/TP boxes) are really painted
+   the Backtest tab opens by itself, the viewport is unchanged, trades (connectors + SL/TP boxes) are really painted
    (`SMOKE_BT_OK trades= net_pnl= win_rate= pf= max_dd= exec_ms= total_ms= painted_trades= range_unchanged=1`); a trade-log
    row near the middle of the log (not rendered until scrolled to, and off-screen on the chart) is clicked and the chart
    scrolls so the trade is centred with the SAME zoom (`SMOKE_BT_JUMP_OK trade= visible_before= visible_after= centered=1`);
    Down arrow steps to the next trade (`SMOKE_BT_NAV_OK`); a syntax error saved into the strategy shows the toast, the
    banner and the highlighted source line while the last trades stay (`SMOKE_BT_ERR_OK`); the fix and one more plain save
    re-run by themselves with the viewport unchanged (`SMOKE_BT_ERR_RECOVERED`, `SMOKE_BT_WATCH_OK`). Screenshots:
-   `…-smoke-backtest.png` (Tab B: cards + equity + log), `…-smoke-tradelog.png` (selected trade), `…-smoke-backtest-error.png`.
+   `…-smoke-backtest.png` (Backtest tab: cards + equity + log), `…-smoke-tradelog.png` (selected trade), `…-smoke-backtest-error.png`.
 4. **persist-set** – sets theme=light and timeframe=15m through the store.
 5. **persist-check** – a fresh process with the same `userData` prints `SMOKE_PERSIST_OK theme=light tf=15m`.
 6. **terminal** – does **not** load market data. It draws a few synthetic candles, opens the bottom terminal, runs a
-   `printf` whose output is `SMOKE_TERMINAL_PING`, drags the side panel wider, and checks the chart's visible logical
-   range is unchanged (`SMOKE_TERMINAL_OK … range_unchanged=1`). Screenshot while both are open:
+   `printf` whose output is `SMOKE_TERMINAL_PING`, switches Chart ↔ Backtest, and checks the chart's visible logical
+   range is unchanged (`SMOKE_TERMINAL_OK … range_unchanged=1`). Screenshot while the terminal is open:
    `$TMPDIR/backtest-workshop-smoke-terminal-open.png`. `npm run smoke -- --only=terminal` runs just this pass.
 
 The smoke `userData` folder is reset before and after. `npm run smoke -- --size=1024x720` exercises a narrow window.
@@ -83,9 +83,9 @@ The smoke `userData` folder is reset before and after. `npm run smoke -- --size=
 
 ## Chat (Phase 4)
 
-The window opens on **Chat** (change it with the Chat | Chart control, or `Cmd/Ctrl+1` and `Cmd/Ctrl+2`). The chart stays
-mounted while you chat, so zoom, overlays, the drawer, and a running backtest are still there when you switch back.
-`Cmd/Ctrl+Enter` sends in Chat and runs a backtest on the Chart. `Cmd/Ctrl+R` runs the indicator only on the Chart.
+The window opens on **Chat** (change it with the Chat | Chart | Backtest | Trade Embed control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`). The chart stays
+mounted while you chat or work on the Backtest tab, so zoom, overlays, and a running backtest are still there when you switch back.
+`Cmd/Ctrl+Enter` sends in Chat and runs a backtest on Chart or Backtest. `Cmd/Ctrl+R` runs the indicator on Chart or Backtest.
 
 Sessions live in `.workshop/` inside the repo (gitignored): a sidebar to create, rename, pin, search, and delete (8s undo).
 The conversation streams from the `claude` CLI already logged in on this machine (`claude -p` stream-json). It uses the
@@ -100,14 +100,13 @@ CLI (manual; it spends a little usage) to catch protocol drift.
 
 Details: `docs/SPEC-phase4-chat.md`.
 
-## Resizing the side panel
+## Chart and Backtest tabs
 
-The divider between the chart and the right-hand drawer (script, parameters, backtest results) is a drag handle.
+**Chart** is the full-width candlestick view (legend and overlays). **Backtest** is a full-width workspace: **Script & Parameters** on the left, **Backtest Results** on the right. The chart stays mounted while Backtest is showing, so zoom and loaded bars survive the switch.
 
-- **Drag** it left or right. The handle highlights on hover and while dragging. The drawer stays between **280 px and 720 px**, and will not eat the chart down past about 360 px when the window is wide enough to avoid that.
-- **Double-click** the handle to reset to **384 px**. Arrow keys nudge it when the handle is focused.
-- The width is stored in `settings.json` next to theme and timeframe, and restored on the next launch.
-- The chart resizes with the pane and **does not call `fitContent()`**. The visible logical range (the same candles, the same zoom) is put back after every resize, including when the terminal panel changes the chart's height.
+- The Backtest tab header shows the chart's timeframe and window (including a custom start/end date). A backtest still runs on exactly those bars.
+- Clicking a trade in the log switches to **Chart** and centres that trade, keeping the zoom.
+- The chart resizes when the terminal opens and **does not call `fitContent()`**. The visible logical range (the same candles, the same zoom) is put back after every resize.
 
 ## Integrated terminal
 
@@ -165,7 +164,7 @@ Details live in `python/README.md`; the essentials:
   `cache/databento/<hash of source path>/`. The first build of ~1,557 days takes ~6 minutes (8 worker processes; USB
   drive); later loads take ~0.5–1 s. It is incremental — new/changed daily files are re-read. **To clear it, delete
   the directory:** `rm -rf cache` (it is rebuilt on next load). The source drive is never written to.
-- **Settings** (theme, last dataset, timeframe, range preset, custom start/end dates, drawer open/width, terminal open/height) are stored by the main process in
+- **Settings** (theme, last dataset, timeframe, range preset, custom start/end dates, last view, terminal open/height) are stored by the main process in
   `<userData>/settings.json`, not localStorage.
 
 ## Using indicators (Phase 2)
@@ -178,7 +177,7 @@ Details live in `python/README.md`; the essentials:
    temp-file-and-rename saves included) the app notices within ~55 ms, runs the script on the bars currently on the chart
    and redraws the overlays **without moving your zoom/scroll**. Auto-Reload (top bar checkbox, default on) controls
    this; **Run Indicator** or **Cmd/Ctrl+R** runs it on demand (works with Auto-Reload off).
-3. **Drawer → Script & Parameters.** Shows the script path, a **parameter panel** generated from the script's `PARAMS`
+3. **Backtest → Script & Parameters.** Shows the script path, a **parameter panel** generated from the script's `PARAMS`
    (int/float: slider + number field with min/max/step; bool: checkbox; choice: select; text: text field — a ● marks
    values that differ from the default, **Reset to defaults** clears them), and the script's **source**, read-only with
    Python syntax highlighting and line numbers, updating live as the file changes. Parameter edits re-run the
@@ -187,7 +186,7 @@ Details live in `python/README.md`; the essentials:
    eye toggle and an opacity slider; purely visual, nothing is re-run.
 5. **When the script breaks** (syntax error, exception, bad output, timeout): the pill turns red (**Syntax Error** /
    **Runtime Error**), a toast appears bottom-left with the traceback, the **offending line is highlighted** in the
-   drawer's source view, and the last good overlays stay on the chart, dimmed. **Copy Traceback for Agent** copies a
+   Backtest tab source view, and the last good overlays stay on the chart, dimmed. **Copy Traceback for Agent** copies a
    report (script path, timeframe, dataset, parameters, time, full traceback) for pasting to Claude Code / Cursor. The
    toast and highlight clear on the next successful run.
 
@@ -331,20 +330,20 @@ Strategies live in `strategies/*.py` and run on [Backtesting.py](https://kernc.g
 ```
 
 ### Using it in the app (pick, run, inspect, edit)
-1. **Pick a strategy.** Drawer → tab **Backtest Results** → sub-tab **Strategy & Params**: the picker lists
+1. **Pick a strategy.** **Backtest** tab → **Backtest Results** → sub-tab **Strategy & Params**: the picker lists
    `strategies/*.py`; **Open…** takes any `.py`. The choice and each strategy's parameter overrides are persisted
    (`settings.activeStrategyPath`, `settings.strategyParams`). The params panel is generated from the strategy's `PARAMS`
    exactly like the indicator one; editing a value re-runs (debounced) when **Auto-Reload** is on.
-2. **Run.** **Run Backtest** (top bar or the drawer) or **Cmd/Ctrl+Enter**. It runs on exactly the bars on the chart
+2. **Run.** **Run Backtest** (top bar or the Backtest tab) or **Cmd/Ctrl+Enter**. It runs on exactly the bars on the chart
    (same timeframe / window, including a custom start and end date) through the persistent worker. The run-info
    row shows those Chicago dates when the window was custom. The status pill reads `Idle`, `Running…`, `Done 195ms` or
-   `Error`. Tab B opens by itself after a manual run. The chart viewport never moves (no `fitContent`, same viewport
+   `Error`. The Backtest tab opens by itself after a manual run. The chart viewport never moves (no `fitContent`, same viewport
    preservation as indicators).
 3. **Inspect.**
    - *Chart*: one **Backtest Trades** group in the floating legend (eye + opacity). Entry arrows (LONG ▲ below the bar,
      SHORT ▼ above) and exit squares go through the same marker set as indicator markers (merged and time-sorted); a
      dashed entry → exit connector is coloured by P/L; optional translucent **SL/TP risk-reward boxes** span entry → exit.
-     Win/loss colours and the box toggle are in the drawer ("On chart") and persisted in the settings
+     Win/loss colours and the box toggle are on the Backtest tab ("On chart") and persisted in the settings
      (`tradeWinColor`, `tradeLossColor`, `showTradeBoxes`). Trades are snapped to the active timeframe, so they stay
      correct after a timeframe switch (the result still belongs to the timeframe it ran on; re-run to refresh).
    - *Cards*: Net PnL, Win Rate, Profit Factor, Max Drawdown, Total Trades, plus avg trade, expectancy, Sharpe, exposure,
@@ -376,10 +375,9 @@ picker and the live loop. `useBacktestStore` holds status, result, selection and
   `backtestTimeoutSec` (settings, default 120) bounds a run.
 
 ### Deviations / notes
-- The drawer defaults to 384 px (was a fixed 320, then a fixed 384) so the trade log fits. Drag the divider to change it;
-  the width is remembered. It keeps that width on both tabs, so switching tabs does not resize the chart.
+- Chart and Backtest are separate top-level tabs, so the chart is full width and the results pane can use the rest of the window.
 - A save during a run queues exactly one more run (the newest state wins); a button press during a run is ignored.
 - Changing the timeframe does not re-run the backtest automatically (it can be heavy); the old trades are re-snapped.
-- Only the first drawer tab keeps the original "Script & Parameters" naming; the second tab hosts Results and the strategy's
-  own params/source as a sub-tab (the spec's Tab B only lists results, run info and the log).
+- The left pane keeps the original "Script & Parameters" naming; the right pane hosts Results and the strategy's
+  own params/source as a sub-tab.
 - The equity chart is a second lightweight-charts instance; `fitContent()` is used only there, never on the main chart.

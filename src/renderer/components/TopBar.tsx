@@ -100,7 +100,7 @@ function ScriptPill() {
   const text = statusText(status)
   const tip =
     status.kind === 'error'
-      ? `${text} - see the toast / drawer\n${status.traceback.split('\n').slice(-3).join('\n')}`
+      ? `${text} - see the toast / Backtest tab\n${status.traceback.split('\n').slice(-3).join('\n')}`
       : `${path ?? 'No script'} · ${text}. Click to choose a script`
 
   useEffect(() => {
@@ -199,10 +199,13 @@ function ViewSwitch() {
           </span>
         )}
       </button>
+      <button data-testid="view-backtest" onClick={() => setView('backtest')} className={`${btn} ${view === 'backtest' ? active : idle}`}>
+        Backtest
+      </button>
       <button data-testid="view-trade-embed" onClick={() => setView('trade-embed')} className={`${btn} ${view === 'trade-embed' ? active : idle}`}>
         Trade Embed
       </button>
-      {view === 'chart' && (
+      {(view === 'chart' || view === 'backtest') && (
         <button data-testid="agent-pill" onClick={() => setView('chat')} className={`${btn} border-border ${idle}`} title="Back to chat">
           {pill}
         </button>
@@ -218,8 +221,6 @@ export function TopBar() {
   const setTimeframe = useAppStore((s) => s.setTimeframe)
   const setRangePreset = useAppStore((s) => s.setRangePreset)
   const toggleTheme = useAppStore((s) => s.toggleTheme)
-  const toggleDrawer = useAppStore((s) => s.toggleDrawer)
-  const drawerOpen = useAppStore((s) => s.drawerOpen)
   const toggleTerminal = useAppStore((s) => s.toggleTerminal)
   const terminalOpen = useAppStore((s) => s.terminalOpen)
   const hasScript = useScriptStore((s) => s.activeScriptPath !== null)
@@ -327,13 +328,6 @@ export function TopBar() {
         title="Toggle terminal (Ctrl+`)"
       >
         &gt;_
-      </button>
-      <button
-        onClick={toggleDrawer}
-        className={`${btn} border-border ${drawerOpen ? 'text-fg' : idle}`}
-        title="Toggle Panels (right drawer)"
-      >
-        <span className="hidden xl:inline">Toggle </span>Panels
       </button>
     </header>
   )

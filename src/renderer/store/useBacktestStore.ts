@@ -210,10 +210,8 @@ export const useBacktestStore = create<BacktestState>((set, get) => {
         selectedId: selected && payload.trades.some((t) => t.id === selected) ? selected : null
       })
       if (reason === 'button') {
-        // Tab B opens by itself after a manual run (saves / param edits keep whatever the user is looking at)
-        const a = useAppStore.getState()
-        a.setDrawerTab('results')
-        if (!a.drawerOpen) a.toggleDrawer()
+        // A manual run opens the Backtest tab on Results (saves / param edits keep whatever the user is looking at)
+        useAppStore.getState().setActiveView('backtest')
         set({ subTab: 'results' })
       }
     } catch (e) {
