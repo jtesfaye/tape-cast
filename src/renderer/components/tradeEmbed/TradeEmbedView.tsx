@@ -25,7 +25,7 @@ function SetupCard() {
   const converting = useTradeEmbedStore((s) => s.converting)
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-3 rounded border border-border bg-panel p-4" data-testid="trade-embed-setup">
-      <h2 className="text-sm font-medium">Trade Embed</h2>
+      <h2 className="text-sm font-medium">Cluster</h2>
       <p className="text-xs text-muted">
         Index a backtest with <code>trade-embed</code> and explore clusters, similar setups, and divergent pairs.
         trade-embed runs in its own Python virtualenv, separate from this app.
@@ -265,7 +265,7 @@ export function TradeEmbedView() {
   const showSetup = !active || !python.configured || !python.exists
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg" data-testid="trade-embed-view">
+    <div className="flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-bg" data-testid="trade-embed-view">
       {converting && (
         <div className="flex items-center gap-2 border-b border-border bg-panel px-3 py-1.5 text-xs" data-testid="trade-embed-progress">
           <span>Indexing trades… {progress ? progressLabel(progress.done, progress.total, progress.stage) : 'starting'}</span>

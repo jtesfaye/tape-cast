@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_VIEWS, isViewId } from './agent'
 
 describe('top-level views', () => {
-  it('lists Chat, Chart, Backtest, and Trade Embed in cycle order', () => {
+  it('lists Chat, Chart, Backtest, and Cluster (trade-embed) in cycle order', () => {
     expect([...APP_VIEWS]).toEqual(['chat', 'chart', 'backtest', 'trade-embed'])
   })
 

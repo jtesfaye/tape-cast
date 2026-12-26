@@ -202,8 +202,13 @@ function ViewSwitch() {
       <button data-testid="view-backtest" onClick={() => setView('backtest')} className={`${btn} ${view === 'backtest' ? active : idle}`}>
         Backtest
       </button>
-      <button data-testid="view-trade-embed" onClick={() => setView('trade-embed')} className={`${btn} ${view === 'trade-embed' ? active : idle}`}>
-        Trade Embed
+      <button
+        data-testid="view-trade-embed"
+        onClick={() => setView('trade-embed')}
+        className={`${btn} ${view === 'trade-embed' ? active : idle}`}
+        title="Cluster"
+      >
+        Cluster
       </button>
       {(view === 'chart' || view === 'backtest') && (
         <button data-testid="agent-pill" onClick={() => setView('chat')} className={`${btn} border-border ${idle}`} title="Back to chat">

@@ -27,7 +27,7 @@ export function BacktestView() {
       : 'No chart window loaded'
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-bg" data-testid="backtest-view">
+    <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-bg" data-testid="backtest-view">
       <div className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-3 py-1.5 text-xs">
         <span className="shrink-0 font-medium">Backtest</span>
         <span className="min-w-0 truncate text-muted" data-testid="backtest-window" title={windowLine}>

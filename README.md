@@ -43,7 +43,7 @@ npm install                          # also rebuilds node-pty for Electron 39
 npm run dev                          # start the app
 ```
 
-First launch: the window opens on **Chat**. Switch views with the Chat | Chart | Backtest | Trade Embed control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`. The first load of a new Databento folder builds the cache and takes a few minutes; later loads take about a second.
+First launch: the window opens on **Chat**. Switch views with the Chat | Chart | Backtest | Cluster control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`. The first load of a new Databento folder builds the cache and takes a few minutes; later loads take about a second.
 
 ## How it works
 

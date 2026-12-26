@@ -1,5 +1,5 @@
 import chokidar, { type FSWatcher } from 'chokidar'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { ScriptChangeMessage } from '../shared/ipc'
@@ -17,8 +17,19 @@ import type { ScriptChangeMessage } from '../shared/ipc'
 export class ScriptWatcher {
   private watcher: FSWatcher | null = null
   private timer: NodeJS.Timeout | null = null
-  /** `lastMtime`: mtime already reported (or present when the watch started) -> no event for unchanged files */
-  private current: { id: string; target: string; seq: number; lastMtime: number } | null = null
+  /**
+   * Fingerprint already reported (or present when the watch started). Some filesystems keep
+   * mtime unchanged across a rapid save, so size, inode, and content also count as a change.
+   */
+  private current: {
+    id: string
+    target: string
+    seq: number
+    lastMtime: number
+    lastSize: number
+    lastIno: number
+    lastContent: string
+  } | null = null
   private nextId = 0
 
   constructor(
@@ -38,8 +49,16 @@ export class ScriptWatcher {
     const target = resolve(scriptPath)
     const dir = dirname(target)
     const id = `${this.idPrefix}${++this.nextId}`
-    const baseline = await stat(target).then((s) => s.mtimeMs, () => 0)
-    this.current = { id, target, seq: 0, lastMtime: baseline }
+    const baseline = await fingerprint(target).catch(() => EMPTY)
+    this.current = {
+      id,
+      target,
+      seq: 0,
+      lastMtime: baseline.mtimeMs,
+      lastSize: baseline.size,
+      lastIno: baseline.ino,
+      lastContent: baseline.content
+    }
 
     const w = chokidar.watch(dir, {
       depth: 0,
@@ -61,8 +80,8 @@ export class ScriptWatcher {
       })
     })
     // A save that landed while the watcher was starting up would otherwise be missed.
-    const now = await stat(target).then((s) => s.mtimeMs, () => baseline)
-    if (this.current?.id === id && now !== baseline) this.schedule(id)
+    const now = await fingerprint(target).catch(() => EMPTY)
+    if (this.current?.id === id && changed(baseline, now)) this.schedule(id)
     return id
   }
 
@@ -77,24 +96,27 @@ export class ScriptWatcher {
   private async fire(id: string): Promise<void> {
     const cur = this.current
     if (!cur || cur.id !== id) return
-    let mtimeMs: number
+    let next: Fingerprint
     try {
-      mtimeMs = (await stat(cur.target)).mtimeMs
+      next = await fingerprint(cur.target)
     } catch {
       return // mid-replace / deleted: the following 'add' will fire again
     }
     if (this.current?.id !== id) return
     // Late events for a write that predates the watch (or was already reported) are not
     // changes. (An mtime that moved *backwards* is a real replacement, e.g. restore from backup.)
-    if (mtimeMs === cur.lastMtime) return
-    cur.lastMtime = mtimeMs
+    if (!changed({ mtimeMs: cur.lastMtime, size: cur.lastSize, ino: cur.lastIno, content: cur.lastContent }, next)) return
+    cur.lastMtime = next.mtimeMs
+    cur.lastSize = next.size
+    cur.lastIno = next.ino
+    cur.lastContent = next.content
     this.emit({
       watchId: id,
       scriptPath: cur.target,
       seq: ++cur.seq,
       detectedAt: performance.now(),
-      mtimeMs,
-      detectLatencyMs: Math.max(0, Date.now() - mtimeMs)
+      mtimeMs: next.mtimeMs,
+      detectLatencyMs: Math.max(0, Date.now() - next.mtimeMs)
     })
   }
 
@@ -111,4 +133,22 @@ export class ScriptWatcher {
     this.current = null
     if (w) await w.close()
   }
+}
+
+interface Fingerprint {
+  mtimeMs: number
+  size: number
+  ino: number
+  content: string
+}
+
+const EMPTY: Fingerprint = { mtimeMs: 0, size: 0, ino: 0, content: '' }
+
+async function fingerprint(path: string): Promise<Fingerprint> {
+  const [st, content] = await Promise.all([stat(path), readFile(path, 'utf8')])
+  return { mtimeMs: st.mtimeMs, size: st.size, ino: st.ino, content }
+}
+
+function changed(prev: Fingerprint, next: Fingerprint): boolean {
+  return prev.mtimeMs !== next.mtimeMs || prev.size !== next.size || prev.ino !== next.ino || prev.content !== next.content
 }

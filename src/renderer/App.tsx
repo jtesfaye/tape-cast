@@ -110,10 +110,10 @@ export function App() {
           <div
             data-testid="chart-layer"
             data-view-hidden={chartHidden ? '1' : '0'}
-            className="flex h-full min-h-0"
+            className="absolute inset-0 flex min-h-0 w-full"
             style={chartHidden ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
           >
-            <div data-testid="workspace-row" className="flex min-h-0 flex-1">
+            <div data-testid="workspace-row" className="flex min-h-0 min-w-0 flex-1">
               <div className="relative flex min-w-0 flex-1 flex-col">
                 <main className="relative min-h-0 flex-1">
                   <ChartView />
@@ -126,19 +126,19 @@ export function App() {
           <div
             data-testid="backtest-layer"
             data-view-hidden={backtestHidden ? '1' : '0'}
-            className="absolute inset-0 z-10 flex min-h-0 bg-bg"
+            className="absolute inset-0 z-10 flex min-h-0 w-full bg-bg"
             style={backtestHidden ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
           >
             <BacktestView />
           </div>
           {activeView === 'chat' && (
-            <div className="absolute inset-0 z-20 flex min-h-0 bg-bg" data-testid="chat-view">
+            <div className="absolute inset-0 z-20 flex min-h-0 w-full bg-bg" data-testid="chat-view">
               <SessionSidebar />
               <ChatPane />
             </div>
           )}
           {activeView === 'trade-embed' && (
-            <div className="absolute inset-0 z-20 flex min-h-0 bg-bg">
+            <div className="absolute inset-0 z-20 flex min-h-0 w-full bg-bg" data-testid="trade-embed-layer">
               <TradeEmbedView />
             </div>
           )}
