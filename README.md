@@ -5,7 +5,7 @@ A desktop app for traders who want to turn discretionary chart-reading ideas int
 ## What you can do with it
 
 - **Look at the market.** Load a Databento NQ folder, or a `.parquet`/`.csv` file, and switch between the 1m, 5m, 15m, 1h, 4h and 1D timeframes. The window is a preset (Auto, 30D, 90D, 1Y, All) or **Custom** start and end dates (CME session dates in America/Chicago). Loaded data is cached locally, so later loads are fast.
-- **Write indicators.** Python scripts in `indicators/` draw lines, zones, levels, markers and sub-panes (for example EMAs, fair value gaps, session highs/lows, RSI). With **Auto-Reload** on, saving a script re-runs it and redraws the chart without moving your zoom or scroll position. Each script's `PARAMS` become sliders and input fields in a side panel.
+- **Write indicators.** Python scripts in `indicators/` draw lines, zones, levels, markers and sub-panes (for example EMAs, fair value gaps, session highs/lows, RSI). With **Auto-Reload** on, saving a script re-runs it and redraws the chart without moving your zoom or scroll position. Each script's `PARAMS` become sliders and input fields on the **Backtest** tab.
 - **Backtest strategies.** Python strategies in `strategies/` run on [Backtesting.py](https://kernc.github.io/backtesting.py/) over the bars on the chart, so the preset or custom dates you picked are the backtest window. The results list those dates. The app draws the trades on the chart (entries, exits, stop-loss/take-profit boxes) and shows results such as net P&L, win rate, profit factor and max drawdown, an equity curve, and a trade log you can click to jump to a trade.
 - **Find script errors quickly.** If a script fails, a toast shows the traceback, the failing line is highlighted, and **Copy Traceback for Agent** copies a report you can give to a coding agent.
 - **Ask a coding agent in the app.** The **Chat** tab keeps a list of sessions and streams replies from the Claude Code CLI you already have logged in. It works in the repo folder, so it follows `CLAUDE.md`, which describes how to write indicators and strategies. You approve tool use, can attach chart context (symbol, script, last run, last error, screenshot), and can jump from an edit to the chart. When the agent saves an indicator or strategy, the chart re-runs it and the Chart tab shows a badge.
@@ -14,7 +14,7 @@ A desktop app for traders who want to turn discretionary chart-reading ideas int
 
 ## Screenshots
 
-**Chart view:** indicator zones, backtest trades and the backtest results panel.
+**Chart view:** full-width candles with indicator overlays and backtest trades.
 
 ![Chart view with indicator overlays and backtest results](docs/images/chart.png)
 
@@ -43,7 +43,7 @@ npm install                          # also rebuilds node-pty for Electron 39
 npm run dev                          # start the app
 ```
 
-First launch: the window opens on **Chat**. Switch to **Chart** with the Chat | Chart control or `Cmd/Ctrl+2`. The first load of a new Databento folder builds the cache and takes a few minutes; later loads take about a second.
+First launch: the window opens on **Chat**. Switch views with the Chat | Chart | Backtest | Trade Embed control, or `Cmd/Ctrl+1` through `Cmd/Ctrl+4`. The first load of a new Databento folder builds the cache and takes a few minutes; later loads take about a second.
 
 ## How it works
 
@@ -55,7 +55,7 @@ First launch: the window opens on **Chat**. Switch to **Chart** with the Chat | 
 ```
 src/main        Electron main process: settings, dialogs, Python bridge, terminal, agent sessions
 src/preload     the bridge between the window and the main process
-src/renderer    React UI: chart, drawer, terminal, chat
+src/renderer    React UI: chart, backtest workspace, terminal, chat
 src/shared      types shared by all three
 python/workshop Python data loader, indicator runner, backtest engine
 indicators/     indicator scripts (examples included)

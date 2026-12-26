@@ -20,17 +20,16 @@ export async function resolveScriptPath(ref: string): Promise<string> {
   return hit?.path ?? ref
 }
 
-/** Select the indicator or strategy and show the chart, optionally at a source line. */
+/** Select the indicator or strategy and show the matching workspace, optionally at a source line. */
 export async function openInChart(ref: string, line: number | null = null): Promise<void> {
   const path = await resolveScriptPath(ref)
   if (kindOf(path) === 'strategies' || kindOf(ref) === 'strategies') {
     await useBacktestStore.getState().selectStrategy(path)
-    useAppStore.getState().setDrawerTab('results')
     useBacktestStore.getState().setSubTab('strategy')
+    useAppStore.getState().setActiveView('backtest')
   } else {
     await useScriptStore.getState().selectScript(path)
-    useAppStore.getState().setDrawerTab('script')
+    useAppStore.getState().setActiveView('backtest')
   }
-  useAppStore.getState().setActiveView('chart')
   if (line) useViewerJump.getState().jump(path, line)
 }

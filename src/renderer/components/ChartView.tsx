@@ -82,7 +82,7 @@ export function ChartView() {
     const el = host.current!
     const chart = createChart(el, {
       // Sized by the observer below. autoSize would change the logical range (bar spacing stays, the
-      // window of bars does not) when the drawer or terminal is dragged; we put the range back.
+      // window of bars does not) when the terminal is dragged or a view switch resizes the pane; we put the range back.
       autoSize: false,
       width: Math.max(el.clientWidth, 1),
       height: Math.max(el.clientHeight, 1),

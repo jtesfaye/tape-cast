@@ -69,6 +69,7 @@ describe('sanitize (backtest settings)', () => {
     expect(custom.agentAfterEdit).toBe('switch')
     expect(custom.agentAllowedTools).toEqual(['Bash(git:*)', 'Edit'])
     expect(sanitize({ activeView: 'lab' as never }).activeView).toBe('chat')
+    expect(sanitize({ activeView: 'backtest' }).activeView).toBe('backtest')
     expect(sanitize({ activeView: 'trade-embed' }).activeView).toBe('trade-embed')
   })
 

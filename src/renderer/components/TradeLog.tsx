@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BacktestTrade } from '@shared/types'
 import { useAppStore } from '../store/useAppStore'
 import { useBacktestStore } from '../store/useBacktestStore'
+import { inspectTradeOnChart } from '../chart/jumpToTrade'
 import { formatPnlCell, formatTradeTime, ROW_H, rowWindow, scrollToReveal, sortTrades, type SortKey } from '../lib/tradeLog'
 
 const HEADER_H = 22 // sticky header; rows start below it, so the scrollable row viewport is shorter
@@ -137,7 +138,18 @@ export function TradeLog() {
         ) : (
           <div style={{ position: 'relative', height: sorted.length * ROW_H }} data-testid="trade-log-rows" data-start={win_.start} data-end={win_.end} data-scrolltop={scrollTop} data-vh={viewportH}>
             {sorted.slice(win_.start, win_.end).map((t, k) => (
-              <TradeRow key={t.id} t={t} top={(win_.start + k) * ROW_H} selected={t.id === selectedId} win={win} loss={loss} onPick={() => selectTrade(t.id, true)} />
+              <TradeRow
+                key={t.id}
+                t={t}
+                top={(win_.start + k) * ROW_H}
+                selected={t.id === selectedId}
+                win={win}
+                loss={loss}
+                onPick={() => {
+                  selectTrade(t.id, false)
+                  void inspectTradeOnChart(t)
+                }}
+              />
             ))}
           </div>
         )}

@@ -1,5 +1,4 @@
 import { useAppStore } from '../store/useAppStore'
-import { BacktestErrorToast, ScriptErrorToast } from './ScriptErrorToast'
 
 /** Non-blocking loading/progress chip and error banner drawn over the chart. */
 export function ChartOverlays() {
@@ -24,8 +23,6 @@ export function ChartOverlays() {
         </div>
       )}
       <div className="absolute bottom-3 left-3 z-10 flex flex-col items-start gap-2">
-      <ScriptErrorToast />
-      <BacktestErrorToast />
       {error && (
         <div className="max-w-xl rounded border border-red-500/50 bg-panel/95 p-3 text-xs shadow">
           <div className="mb-1 font-semibold text-red-400">
