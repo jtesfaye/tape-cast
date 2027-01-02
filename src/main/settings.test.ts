@@ -32,9 +32,11 @@ describe('sanitize (backtest settings)', () => {
 
   it('drawer width and terminal panel: defaults, and out-of-range values are clamped', () => {
     const fresh = sanitize({})
+    expect(fresh.drawerOpen).toBe(true)
     expect(fresh.drawerWidth).toBe(384)
     expect(fresh.terminalOpen).toBe(false)
     expect(fresh.terminalHeight).toBe(240)
+    expect(sanitize({ drawerOpen: false }).drawerOpen).toBe(false)
     const s = sanitize({ drawerWidth: 500.2, terminalOpen: true, terminalHeight: 300 })
     expect(s.drawerWidth).toBe(500)
     expect(s.terminalOpen).toBe(true)
@@ -100,5 +102,17 @@ describe('sanitize (backtest settings)', () => {
       start: '2024-01-08',
       end: '2024-01-10'
     })
+  })
+
+  it('keeps the saved indicator script and per-script parameter overrides', () => {
+    const s = sanitize(
+      {
+        activeScriptPath: '/repo/indicators/demo_all.py',
+        scriptParams: { '/repo/indicators/demo_all.py': { ema_length: 30, fvg_fill_on: true } }
+      },
+      '/repo/indicators/ema.py'
+    )
+    expect(s.activeScriptPath).toBe('/repo/indicators/demo_all.py')
+    expect(s.scriptParams).toEqual({ '/repo/indicators/demo_all.py': { ema_length: 30, fvg_fill_on: true } })
   })
 })

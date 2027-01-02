@@ -55,7 +55,7 @@ Builds, then launches the app eight times with `WORKSHOP_SMOKE=1` (each with a h
    `SMOKE_OK …` / `SMOKE_INDICATOR_OK …` / `SMOKE_LAYOUT_OK`, measures save → applied latency (`SMOKE_PERF`), exercises
    every overlay kind and the viewport after each timeframe switch, writes `$TMPDIR/backtest-workshop-smoke.png`.
 2. **indicators** – the combined `demo_all.py` (a temp copy) on 5m, zoomed to a recent window: `SMOKE_IND_OK` (counts of
-   lines/zones/levels/markers/panes), the Backtest tab's parameter panel and source viewer, typing into a parameter field
+   lines/zones/levels/markers/panes), the Chart sidebar's parameter panel and source viewer, typing into a parameter field
    (`SMOKE_PARAMS_OK`), a real file save with detection latency, round trip and an unchanged viewport
    (`SMOKE_WATCH_OK`), then a syntax error: status, toast, highlighted line, clipboard content (`SMOKE_CLIPBOARD_OK`,
    `SMOKE_ERR_OK`) and recovery (`SMOKE_ERR_RECOVERED`). Screenshots: `…-smoke-indicators.png`, `…-smoke-error.png`.
@@ -102,7 +102,7 @@ Details: `docs/SPEC-phase4-chat.md`.
 
 ## Chart and Backtest tabs
 
-**Chart** is the full-width candlestick view (legend and overlays). **Backtest** is a full-width workspace: **Script & Parameters** on the left, **Backtest Results** on the right. The chart stays mounted while Backtest is showing, so zoom and loaded bars survive the switch.
+**Chart** is the candlestick view (legend and overlays) with a collapsible **Indicator** sidebar for the active script, its `PARAMS`, and the live source. **Backtest** is a full-width workspace: **Strategy & Parameters** on the left, **Backtest Results** on the right. The chart stays mounted while Backtest is showing, so zoom and loaded bars survive the switch.
 
 - The Backtest tab header shows the chart's timeframe and window (including a custom start/end date). A backtest still runs on exactly those bars.
 - Clicking a trade in the log switches to **Chart** and centres that trade, keeping the zoom.
@@ -177,7 +177,7 @@ Details live in `python/README.md`; the essentials:
    temp-file-and-rename saves included) the app notices within ~55 ms, runs the script on the bars currently on the chart
    and redraws the overlays **without moving your zoom/scroll**. Auto-Reload (top bar checkbox, default on) controls
    this; **Run Indicator** or **Cmd/Ctrl+R** runs it on demand (works with Auto-Reload off).
-3. **Backtest → Script & Parameters.** Shows the script path, a **parameter panel** generated from the script's `PARAMS`
+3. **Chart → Indicator sidebar.** Shows the script path, a **parameter panel** generated from the script's `PARAMS`
    (int/float: slider + number field with min/max/step; bool: checkbox; choice: select; text: text field — a ● marks
    values that differ from the default, **Reset to defaults** clears them), and the script's **source**, read-only with
    Python syntax highlighting and line numbers, updating live as the file changes. Parameter edits re-run the
@@ -186,7 +186,7 @@ Details live in `python/README.md`; the essentials:
    eye toggle and an opacity slider; purely visual, nothing is re-run.
 5. **When the script breaks** (syntax error, exception, bad output, timeout): the pill turns red (**Syntax Error** /
    **Runtime Error**), a toast appears bottom-left with the traceback, the **offending line is highlighted** in the
-   Backtest tab source view, and the last good overlays stay on the chart, dimmed. **Copy Traceback for Agent** copies a
+   Chart sidebar source view, and the last good overlays stay on the chart, dimmed. **Copy Traceback for Agent** copies a
    report (script path, timeframe, dataset, parameters, time, full traceback) for pasting to Claude Code / Cursor. The
    toast and highlight clear on the next successful run.
 
@@ -375,9 +375,8 @@ picker and the live loop. `useBacktestStore` holds status, result, selection and
   `backtestTimeoutSec` (settings, default 120) bounds a run.
 
 ### Deviations / notes
-- Chart and Backtest are separate top-level tabs, so the chart is full width and the results pane can use the rest of the window.
+- Chart and Backtest are separate top-level tabs. Indicator parameters live on the Chart sidebar; strategy parameters and results live on Backtest.
 - A save during a run queues exactly one more run (the newest state wins); a button press during a run is ignored.
 - Changing the timeframe does not re-run the backtest automatically (it can be heavy); the old trades are re-snapped.
-- The left pane keeps the original "Script & Parameters" naming; the right pane hosts Results and the strategy's
-  own params/source as a sub-tab.
+- The left pane is **Strategy & Parameters** (picker, params, source). The right pane is results only.
 - The equity chart is a second lightweight-charts instance; `fitContent()` is used only there, never on the main chart.

@@ -32,6 +32,19 @@ describe('Backtest and Cluster fill the workspace', () => {
     expect(html).toContain('data-testid="backtest-workspace"')
     expect(html).toContain('data-testid="backtest-scripts"')
     expect(html).toContain('data-testid="backtest-results-pane"')
+    expect(html).toContain('Strategy &amp; Parameters')
+    expect(html).not.toContain('data-testid="script-panel"')
+    expect(html).not.toContain('Script &amp; Parameters')
+  })
+
+  it('puts the indicator sidebar on the Chart layer and keeps the chart mounted', () => {
+    const app = src('App.tsx')
+    expect(app).toContain('<IndicatorSidebar />')
+    expect(app).toMatch(/chart-layer[\s\S]*<IndicatorSidebar \/>/)
+    expect(app).toContain('data-testid="chart-layer"')
+    expect(src('components/IndicatorSidebar.tsx')).toContain('data-testid="indicator-sidebar"')
+    expect(src('components/BacktestView.tsx')).not.toContain('ScriptPanel')
+    expect(src('components/BacktestView.tsx')).toContain('StrategyTab')
   })
 
   it('stretches the Cluster workspace to the full overlay', () => {

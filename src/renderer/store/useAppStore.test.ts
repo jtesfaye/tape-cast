@@ -118,6 +118,19 @@ describe('useAppStore', () => {
     expect(s.activeView).toBe('chart')
   })
 
+  it('init restores the indicator sidebar, and toggling it persists drawerOpen', async () => {
+    ws.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, drawerOpen: false, drawerWidth: 420 })
+    await useAppStore.getState().init({ autoLoad: false })
+    expect(useAppStore.getState().drawerOpen).toBe(false)
+    expect(useAppStore.getState().drawerWidth).toBe(420)
+    useAppStore.getState().toggleDrawer()
+    expect(useAppStore.getState().drawerOpen).toBe(true)
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerOpen: true })
+    useAppStore.getState().setDrawerWidth(500, true)
+    expect(useAppStore.getState().drawerWidth).toBe(500)
+    expect(ws.setSettings).toHaveBeenLastCalledWith({ drawerWidth: 500 })
+  })
+
   it('toggleTheme persists, and setActiveView / cycleView include the Backtest tab', () => {
     useAppStore.getState().toggleTheme()
     expect(useAppStore.getState().theme).toBe('light')

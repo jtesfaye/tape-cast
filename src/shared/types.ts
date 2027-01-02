@@ -301,6 +301,7 @@ export interface AppSettings {
   /** Last applied custom range. Kept when a preset is selected so Custom can be reopened. */
   customRange: CustomRange | null
   autoReload: boolean
+  /** Chart-tab indicator sidebar open. Reuses the pre-tabs drawer flag so saved layouts carry over. */
   drawerOpen: boolean
   /** Python interpreter; null = the repo venv (bin/python or Scripts/python.exe). */
   pythonPath: string | null
@@ -326,7 +327,7 @@ export interface AppSettings {
   tradeLossColor: string
   /** draw SL/TP risk-reward boxes on the chart */
   showTradeBoxes: boolean
-  /** right-hand drawer width in pixels (drag the divider; double-click resets) */
+  /** Chart-tab indicator sidebar width in pixels (drag the divider; double-click resets) */
   drawerWidth: number
   /** integrated terminal panel */
   terminalOpen: boolean

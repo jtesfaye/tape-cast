@@ -67,7 +67,7 @@ const PASSES = [
   { name: 'persist-set', expect: [/^SMOKE_PERSIST_SET /m] },
   { name: 'persist-check', expect: [/^SMOKE_PERSIST_OK theme=light tf=15m$/m] },
   // no market data: terminal echo + drawer drag. Safe to run with --only=terminal
-  { name: 'terminal', expect: [/^SMOKE_TERMINAL_OK ping=1 range_unchanged=1 drawer=\d+ closed=1$/m] },
+  { name: 'terminal', expect: [/^SMOKE_TERMINAL_OK ping=1 range_unchanged=1 chart_full_width=1 sidebar=1 closed=1$/m] },
   {
     name: 'chat',
     expect: [/^SMOKE_CHAT_VIEW_OK range_unchanged=1$/m, /^SMOKE_CHAT_OK /m, /^SMOKE_CHAT_LIMIT_OK$/m, /^SMOKE_CHAT_BADGE_OK$/m]

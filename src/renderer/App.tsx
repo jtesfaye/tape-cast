@@ -17,6 +17,7 @@ import { StatusBar } from './components/StatusBar'
 import { ChartView } from './components/ChartView'
 import { ChartOverlays } from './components/ChartOverlays'
 import { Legend } from './components/Legend'
+import { IndicatorSidebar } from './components/IndicatorSidebar'
 import { BacktestView } from './components/BacktestView'
 import { BacktestErrorToast, ScriptErrorToast } from './components/ScriptErrorToast'
 import { TerminalPanel } from './components/TerminalPanel'
@@ -83,7 +84,6 @@ export function App() {
       const app = useAppStore.getState()
       const bt = useBacktestStore.getState()
       if (app.activeView !== 'chart' && app.activeView !== 'backtest') return
-      if (app.activeView === 'backtest' && bt.subTab !== 'results') return
       if (!bt.result) return
       const d = tradeNavDelta(e)
       if (d === null) return
@@ -121,6 +121,7 @@ export function App() {
                   <ChartOverlays />
                 </main>
               </div>
+              <IndicatorSidebar />
             </div>
           </div>
           <div
