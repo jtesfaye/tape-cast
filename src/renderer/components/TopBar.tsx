@@ -100,7 +100,7 @@ function ScriptPill() {
   const text = statusText(status)
   const tip =
     status.kind === 'error'
-      ? `${text} - see the toast / Backtest tab\n${status.traceback.split('\n').slice(-3).join('\n')}`
+      ? `${text} - see the toast / Chart sidebar\n${status.traceback.split('\n').slice(-3).join('\n')}`
       : `${path ?? 'No script'} · ${text}. Click to choose a script`
 
   useEffect(() => {

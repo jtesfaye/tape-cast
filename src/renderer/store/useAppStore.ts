@@ -2,8 +2,10 @@ import { create } from 'zustand'
 import type { AfterEditBehavior, AppViewId, PermissionMode } from '@shared/agent'
 import { APP_VIEWS, isViewId } from '@shared/agent'
 import {
+  clampDrawerWidth,
   clampSidebarWidth,
   clampTerminalHeight,
+  DRAWER_DEFAULT_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
   TERMINAL_DEFAULT_HEIGHT
 } from '@shared/layout'
@@ -53,6 +55,9 @@ interface AppState {
   rangeNotice: string | null
   terminalOpen: boolean
   terminalHeight: number
+  /** Chart-tab indicator sidebar. Persisted as settings.drawerOpen / drawerWidth. */
+  drawerOpen: boolean
+  drawerWidth: number
   activeView: AppViewId
   sidebarWidth: number
   afterEdit: AfterEditBehavior
@@ -89,6 +94,10 @@ interface AppState {
   toggleTerminal: () => void
   setTerminalHeight: (height: number, persistChange?: boolean) => void
   resetTerminalHeight: () => void
+  toggleDrawer: () => void
+  setDrawerOpen: (open: boolean) => void
+  setDrawerWidth: (width: number, persistChange?: boolean) => void
+  resetDrawerWidth: () => void
   reportRendered: (r: RenderedInfo) => void
   setActiveView: (view: AppViewId) => void
   cycleView: (dir: 1 | -1) => void
@@ -184,6 +193,8 @@ export const useAppStore = create<AppState>((set, get) => {
     rangeNotice: null,
     terminalOpen: DEFAULT_SETTINGS.terminalOpen,
     terminalHeight: DEFAULT_SETTINGS.terminalHeight,
+    drawerOpen: DEFAULT_SETTINGS.drawerOpen,
+    drawerWidth: DEFAULT_SETTINGS.drawerWidth,
     activeView: DEFAULT_SETTINGS.activeView,
     sidebarWidth: DEFAULT_SETTINGS.sidebarWidth,
     afterEdit: DEFAULT_SETTINGS.agentAfterEdit,
@@ -219,6 +230,8 @@ export const useAppStore = create<AppState>((set, get) => {
         customRange: s.customRange,
         terminalOpen: Boolean(s.terminalOpen),
         terminalHeight: clampTerminalHeight(s.terminalHeight),
+        drawerOpen: s.drawerOpen !== false,
+        drawerWidth: clampDrawerWidth(s.drawerWidth),
         activeView: isViewId(s.activeView) ? s.activeView : 'chat',
         sidebarWidth: clampSidebarWidth(s.sidebarWidth),
         afterEdit: s.agentAfterEdit,
@@ -311,6 +324,28 @@ export const useAppStore = create<AppState>((set, get) => {
     resetTerminalHeight: () => {
       set({ terminalHeight: TERMINAL_DEFAULT_HEIGHT })
       persist({ terminalHeight: TERMINAL_DEFAULT_HEIGHT })
+    },
+
+    toggleDrawer: () => {
+      const drawerOpen = !get().drawerOpen
+      set({ drawerOpen })
+      persist({ drawerOpen })
+    },
+
+    setDrawerOpen: (drawerOpen) => {
+      set({ drawerOpen })
+      persist({ drawerOpen })
+    },
+
+    setDrawerWidth: (width, persistChange = false) => {
+      const drawerWidth = clampDrawerWidth(width)
+      set({ drawerWidth })
+      if (persistChange) persist({ drawerWidth })
+    },
+
+    resetDrawerWidth: () => {
+      set({ drawerWidth: DRAWER_DEFAULT_WIDTH })
+      persist({ drawerWidth: DRAWER_DEFAULT_WIDTH })
     },
 
     reportRendered: (rendered) => set({ rendered }),

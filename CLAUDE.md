@@ -191,5 +191,5 @@ class SmaCross(Strategy):
 - No lookahead. In an indicator, a feature attached to bar `i` may only use `df.iloc[:i+1]`. In a strategy, `next()` already only sees bars up to now; a signal based on `[-1]` fills at the next open.
 - Vectorize with pandas / numpy, and use `self.I` in strategies. Stay under the worker timeout.
 - Libraries in `.venv`: Python 3.12, `pandas`, `numpy`, `pyarrow`, `databento`, `backtesting==0.6.6`, and the stdlib. Do not assume ta-lib or scipy.
-- Script errors show as a non-blocking toast with the traceback, a "Copy Traceback for Agent" button, and the failing line highlighted on the Backtest tab. The last good overlays or trades stay on the chart, dimmed.
+- Script errors show as a non-blocking toast with the traceback, a "Copy Traceback for Agent" button, and the failing line highlighted in the Chart sidebar (indicators) or the Backtest strategy pane (strategies). The last good overlays or trades stay on the chart, dimmed.
 - Import sibling helpers from the same folder by module name (see `indicators/demo_all.py`).

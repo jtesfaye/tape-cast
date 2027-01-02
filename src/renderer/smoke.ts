@@ -341,7 +341,7 @@ async function zoomToRecent(): Promise<{ from: number; to: number }> {
 
 /**
  * Pass "indicators": the combined demo script (lines, zones, rays incl. endTime null, markers, rsi sub-pane) on the
- * real chart, the Backtest-tab viewer + params panel, a real file save (watch -> re-run -> same viewport), and the
+ * real chart, the Chart-tab sidebar viewer + params panel, a real file save (watch -> re-run -> same viewport), and the
  * syntax-error cycle (toast, status, error-line highlight, copy, recovery). Screenshots for eyeballing.
  */
 async function passIndicators(): Promise<void> {
@@ -361,18 +361,20 @@ async function passIndicators(): Promise<void> {
   const range0 = await zoomToRecent()
   await waitPainted('demo after zoom', (s) => s.zones > 0 && s.levels > 0)
 
-  // Backtest tab: live source viewer + generated parameter controls
-  st().setActiveView('backtest')
-  await waitFor('backtest tab', () => useAppStore.getState().activeView === 'backtest' && !!byTestId('backtest-view'))
-  await waitFor('viewer', () => (byTestId('script-viewer')?.textContent ?? '').includes('def compute'))
-  if (!(byTestId('script-path')?.textContent ?? '').endsWith('demo_all.py')) throw new SmokeFail('backtest: script path not shown')
-  const rows = document.querySelectorAll('[data-testid^="param-row-"]').length
-  if (rows !== 13) throw new SmokeFail(`backtest: expected 13 parameter rows, found ${rows}`)
-  for (const t of ['ema_length', 'fvg_fill_on', 'fvg_show_filled', 'sess_asia_start_hour', 'ema_color']) {
-    if (!byTestId(`param-${t}`)) throw new SmokeFail(`backtest: no control for ${t}`)
-  }
+  // Chart sidebar: live source viewer + generated parameter controls
   st().setActiveView('chart')
-  await nextFrame()
+  st().setDrawerOpen(true)
+  await waitFor('chart tab', () => useAppStore.getState().activeView === 'chart' && !!byTestId('indicator-sidebar'))
+  await waitFor('viewer', () => (byTestId('script-viewer')?.textContent ?? '').includes('def compute'))
+  if (!(byTestId('script-path')?.textContent ?? '').endsWith('demo_all.py')) throw new SmokeFail('chart sidebar: script path not shown')
+  const rows = document.querySelectorAll('[data-testid="indicator-sidebar"] [data-testid^="param-row-"]').length
+  if (rows !== 13) throw new SmokeFail(`chart sidebar: expected 13 parameter rows, found ${rows}`)
+  for (const t of ['ema_length', 'fvg_fill_on', 'fvg_show_filled', 'sess_asia_start_hour', 'ema_color']) {
+    if (!byTestId(`param-${t}`)) throw new SmokeFail(`chart sidebar: no control for ${t}`)
+  }
+  if (byTestId('backtest-view')?.querySelector('[data-testid="script-panel"]')) {
+    throw new SmokeFail('indicator parameters are still on the Backtest tab')
+  }
 
   const out = sc.getState().lastOutput!
   const chart = getChartHandle()!
@@ -385,7 +387,8 @@ async function passIndicators(): Promise<void> {
   await workspace.reportSmoke('', undefined, undefined, undefined, 'indicators')
 
   // parameters: type into the real input, expect a debounced re-run, persistence, then reset
-  const emaInput = byTestId<HTMLInputElement>('param-ema_length')!
+  const emaInput = byTestId('indicator-sidebar')?.querySelector<HTMLInputElement>('[data-testid="param-ema_length"]')
+  if (!emaInput) throw new SmokeFail('chart sidebar: ema_length input missing')
   const prevOut = sc.getState().lastOutput
   typeInto(emaInput, '30')
   await waitFor('param re-run', () => sc.getState().lastOutput !== prevOut && sc.getState().scriptStatus.kind === 'synced')
@@ -394,7 +397,7 @@ async function passIndicators(): Promise<void> {
   await sleep(400)
   const saved = (await workspace.getSettings()).scriptParams[scripts.demo]
   if (saved?.ema_length !== 30) throw new SmokeFail(`param override not persisted: ${JSON.stringify(saved)}`)
-  const resetBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.startsWith('Reset to defaults'))
+  const resetBtn = Array.from(byTestId('indicator-sidebar')?.querySelectorAll('button') ?? []).find((b) => b.textContent?.startsWith('Reset to defaults'))
   if (!resetBtn || resetBtn.disabled) throw new SmokeFail('reset button not available')
   const prevOut2 = sc.getState().lastOutput
   resetBtn.click()
@@ -655,7 +658,6 @@ async function passBacktest(): Promise<void> {
   if (!copyBtn) throw new SmokeFail('error: no "Copy Traceback for Agent" button')
   copyBtn.click()
   await waitFor('copied', () => (byTestId('backtest-error-toast')?.textContent ?? '').includes('Copied'), 5000)
-  bt.getState().setSubTab('strategy')
   const errLineSel = '[data-testid="strategy-viewer"] [data-testid="viewer-error-line"]'
   await waitFor('strategy viewer error line', () => !!document.querySelector(errLineSel), 8000)
   const expectLine = errorLineFor(err.traceback, scripts.strategy)
@@ -665,8 +667,6 @@ async function passBacktest(): Promise<void> {
     `SMOKE_BT_ERR_OK status="${backtestStatusText(err)}" toast=1 banner=1 viewer_highlight=1 error_line=${shownLine} trades_kept=${keptTrades} copy=ok`
   )
   await workspace.reportSmoke('', undefined, undefined, undefined, 'backtest-error')
-  bt.getState().setSubTab('results')
-
   // 5. recovery (the save restores the file), then one more plain save: both re-run by themselves, the viewport stays
   const seqRec = bt.getState().runSeq
   await workspace.reportSmoke('', undefined, scripts.strategy)
@@ -688,9 +688,7 @@ async function passBacktest(): Promise<void> {
   const rangeW1 = ts.getVisibleLogicalRange()
   if (bt.getState().result === resultBefore) throw new SmokeFail('watch: the result was not replaced after the save')
   if (!sameRange(rangeW0, rangeW1)) throw new SmokeFail(`watch: viewport moved on re-run ${rangeStr(rangeW0)} -> ${rangeStr(rangeW1)}`)
-  bt.getState().setSubTab('strategy')
   await waitFor('viewer shows the saved comment', () => (document.querySelector('[data-testid="strategy-viewer"]')?.textContent ?? '').includes('# smoke save'), 8000)
-  bt.getState().setSubTab('results')
   await workspace.reportSmoke(
     `SMOKE_BT_WATCH_OK roundtrip_ms=${roundTrip} trades=${bt.getState().result!.summary.total_trades} ` +
       `range_before=${rangeStr(rangeW0)} range_after=${rangeStr(rangeW1)} viewer_live=1`
@@ -769,13 +767,21 @@ async function passTerminal(): Promise<void> {
   const range1 = await stableRange()
   if (!sameRange(range0, range1)) throw new SmokeFail(`opening the terminal moved the viewport ${fmtRange(range0)} -> ${fmtRange(range1)}`)
 
-  if (byTestId('drawer') || byTestId('drawer-resize-handle')) throw new SmokeFail('chart still has a side drawer')
+  if (st().drawerOpen) st().setDrawerOpen(false)
+  await waitFor('indicator sidebar closed', () => !byTestId('indicator-sidebar') && !!byTestId('indicator-sidebar-open'), 3000)
   const chartHost = byTestId('chart-host')
   const workspaceRow = byTestId('workspace-row')
   if (!chartHost || !workspaceRow) throw new SmokeFail('chart host missing')
-  if (chartHost.getBoundingClientRect().width < workspaceRow.getBoundingClientRect().width - 2) {
-    throw new SmokeFail('chart is not full width')
+  if (chartHost.getBoundingClientRect().width < workspaceRow.getBoundingClientRect().width - 40) {
+    throw new SmokeFail('chart is not full width with the indicator sidebar closed')
   }
+  st().setDrawerOpen(true)
+  await waitFor('indicator sidebar open', () => !!byTestId('indicator-sidebar'), 3000)
+  if (chartHost.getBoundingClientRect().width >= workspaceRow.getBoundingClientRect().width - 40) {
+    throw new SmokeFail('opening the indicator sidebar did not shrink the chart')
+  }
+  st().setDrawerOpen(false)
+  await waitFor('indicator sidebar closed again', () => !byTestId('indicator-sidebar'), 3000)
   await workspace.reportSmoke('', undefined, undefined, undefined, 'terminal-open')
 
   st().setActiveView('backtest')
@@ -789,7 +795,7 @@ async function passTerminal(): Promise<void> {
   await waitFor('terminal closed', () => !byTestId('terminal-panel'), 3000)
   await sleep(150)
   if (await workspace.writeTerminal(session, 'echo STILL\n')) throw new SmokeFail('pty still accepted input after the panel closed')
-  await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 chart_full_width=1 closed=1`)
+  await workspace.reportSmoke(`SMOKE_TERMINAL_OK ping=1 range_unchanged=1 chart_full_width=1 sidebar=1 closed=1`)
 }
 
 /**

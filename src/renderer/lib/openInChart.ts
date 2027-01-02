@@ -29,7 +29,8 @@ export async function openInChart(ref: string, line: number | null = null): Prom
     useAppStore.getState().setActiveView('backtest')
   } else {
     await useScriptStore.getState().selectScript(path)
-    useAppStore.getState().setActiveView('backtest')
+    useAppStore.getState().setDrawerOpen(true)
+    useAppStore.getState().setActiveView('chart')
   }
   if (line) useViewerJump.getState().jump(path, line)
 }

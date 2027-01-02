@@ -3,7 +3,7 @@ import { formatBacktestDataLine } from '@shared/customRange'
 import type { BacktestResultPayload, ScriptEntry } from '@shared/types'
 import { workspace } from '../services'
 import { useAppStore } from '../store/useAppStore'
-import { useBacktestStore, type BacktestSubTab } from '../store/useBacktestStore'
+import { useBacktestStore } from '../store/useBacktestStore'
 import { backtestDotClass, backtestStatusText } from '../lib/backtestStatus'
 import { errorLineFor } from '../lib/errorLine'
 import { extraStats, mainCards, usd0, type Tone } from '../lib/metrics'
@@ -13,6 +13,7 @@ import { SourceViewer } from './ScriptViewer'
 import { EquityChart } from './EquityChart'
 import { TradeLog } from './TradeLog'
 import { useTradeEmbedStore } from '../store/useTradeEmbedStore'
+import { useViewerJump } from '../store/useViewerJump'
 
 const TONE: Record<Tone, string> = { good: 'text-emerald-400', bad: 'text-red-400', neutral: 'text-fg' }
 
@@ -120,7 +121,6 @@ function Results() {
   const analyze = useTradeEmbedStore((s) => s.analyzeCurrentBacktest)
   const status = useBacktestStore((s) => s.status)
   const strategyPath = useBacktestStore((s) => s.strategyPath)
-  const setSubTab = useBacktestStore((s) => s.setSubTab)
   const run = useBacktestStore((s) => s.run)
   const errLine = status.kind === 'error' ? errorLineFor(status.traceback, strategyPath) : null
 
@@ -129,7 +129,12 @@ function Results() {
       {status.kind === 'error' && (
         <div className="shrink-0 border-b border-red-500/40 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-400" data-testid="backtest-error-banner">
           <div className="truncate" title={status.message}>{status.message}</div>
-          <button className="underline" onClick={() => setSubTab('strategy')}>
+          <button
+            className="underline"
+            onClick={() => {
+              if (strategyPath && errLine !== null) useViewerJump.getState().jump(strategyPath, errLine)
+            }}
+          >
             {errLine !== null ? `Show line ${errLine} in the source` : 'Open the strategy'}
           </button>
           {result && <span className="text-muted"> · the results below are from the last good run</span>}
@@ -208,7 +213,7 @@ function StrategyPicker() {
   )
 }
 
-function StrategyTab() {
+export function StrategyTab() {
   const path = useBacktestStore((s) => s.strategyPath)
   const revision = useBacktestStore((s) => s.strategyRevision)
   const status = useBacktestStore((s) => s.status)
@@ -230,15 +235,8 @@ function StrategyTab() {
   )
 }
 
-const SUBTABS: { id: BacktestSubTab; label: string }[] = [
-  { id: 'results', label: 'Results' },
-  { id: 'strategy', label: 'Strategy & Params' }
-]
-
-/** Run controls + status, then Results (cards, equity, trade log) or the Strategy source / params. */
+/** Run controls + status, then Results (cards, equity, trade log). Strategy params live in the left pane. */
 export function BacktestPanel() {
-  const subTab = useBacktestStore((s) => s.subTab)
-  const setSubTab = useBacktestStore((s) => s.setSubTab)
   const run = useBacktestStore((s) => s.run)
   const running = useBacktestStore((s) => s.status.kind === 'running')
   const name = useBacktestStore((s) => s.strategyPath)?.split(/[\\/]/).pop() ?? 'no strategy'
@@ -260,19 +258,7 @@ export function BacktestPanel() {
         {net !== undefined && !running && <span className="shrink-0 text-[11px] tabular-nums text-muted">{usd0(net, true)}</span>}
         <BacktestStatusPill />
       </div>
-      <div className="flex shrink-0 border-b border-border text-[11px]">
-        {SUBTABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setSubTab(t.id)}
-            data-testid={`bt-subtab-${t.id}`}
-            className={`flex-1 px-2 py-1 ${subTab === t.id ? 'border-b border-accent text-fg' : 'text-muted hover:text-fg'}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {subTab === 'results' ? <Results /> : <StrategyTab />}
+      <Results />
     </div>
   )
 }
